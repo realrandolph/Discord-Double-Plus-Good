@@ -628,4 +628,6 @@ test('userscript metadata preserves full feature UI, rate controls, auto capture
   assert.match(source, /<div class="dp2-hdr-title">DISCORD\+\+GOOD<\/div>/);
   assert.match(source, /<div class="dp2-hdr-sub">ESCAPE BIG BROTHER<\/div>/);
   assert.doesNotMatch(source, /dp2-hdr-title">Discord Plus\+/);
+  assert.match(source, /<div class="dp2-foot-txt">DISCORD\+\+GOOD v\$\{VERSION\} by Engram/);
+  assert.doesNotMatch(source, /©/);
 });

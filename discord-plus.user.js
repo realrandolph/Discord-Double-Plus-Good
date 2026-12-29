@@ -1638,7 +1638,7 @@ addStyle(`
   border-radius:0 0 14px 14px;
   text-align:center; flex:0 0 auto;
 }
-.dp2-foot-txt { font-size:10px; font-weight:700; color:rgba(215,208,194,.25); }
+.dp2-foot-txt { font-size:10px; font-weight:700; color:rgba(215,208,194,.38); letter-spacing:.8px; }
 
 /* ── User info card ───────────────────────────────────────── */
 .dp2-user-card {
@@ -1945,7 +1945,7 @@ function buildPanel() {
 
     <!-- Footer -->
     <div class="dp2-foot">
-      <div class="dp2-foot-txt">© Discord Plus+ v${VERSION} by Engram · Alt+D to toggle</div>
+      <div class="dp2-foot-txt">DISCORD++GOOD v${VERSION} by Engram · Alt+D to toggle</div>
     </div>
   `;
 
