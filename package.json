@@ -1,8 +1,8 @@
 {
   "name": "discord-double-plus-good",
   "private": true,
-  "version": "2.1.0",
-  "description": "Userscript for one-button personal-account bulk deletion in the current Discord channel, automatic session capture and local history import/export.",
+  "version": "3.0.0",
+  "description": "Discord web toolkit userscript: bulk delete, deleted-message logger, ghost-ping alerts, channel export, token/account capture, local data-package import/export and request pacing controls.",
   "license": "MIT",
   "scripts": {
     "test": "node --test"

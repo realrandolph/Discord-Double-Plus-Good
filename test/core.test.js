@@ -19,6 +19,7 @@ const {
   DiscordApi,
   fetchCurrentUser,
   deleteOwnMessagesInChannel,
+  matchesMessageFilters,
   parseCsv,
   importPackageTexts,
   formatExport,
@@ -479,6 +480,49 @@ test('bulk deletion stops immediately on auth, permission and security failures'
   }
 });
 
+test('message filters honor content, dates, links, files and pinned state', () => {
+  const base = { id: '1', author: { id: 'me' }, content: 'hello', timestamp: '2024-01-01T12:00:00Z', pinned: false };
+  assert.equal(matchesMessageFilters({ ...base, content: 'Hello WORLD' }, { content: 'world' }), true);
+  assert.equal(matchesMessageFilters(base, { content: 'nope' }), false);
+  assert.equal(matchesMessageFilters({ ...base, timestamp: '2023-12-31T12:00:00Z' }, { minDate: new Date(2024, 0, 1) }), false);
+  assert.equal(matchesMessageFilters(base, { maxDate: new Date(2024, 0, 2) }), true);
+  assert.equal(matchesMessageFilters({ ...base, content: 'see https://example.com' }, { hasLink: true }), true);
+  assert.equal(matchesMessageFilters(base, { hasLink: true }), false);
+  const withFile = { ...base, attachments: [{ url: 'https://cdn.example/file.png' }] };
+  assert.equal(matchesMessageFilters(withFile, { hasFile: true }), true);
+  assert.equal(matchesMessageFilters(base, { hasFile: true }), false);
+  assert.equal(matchesMessageFilters({ ...base, pinned: true }, { pinned: true }), true);
+  assert.equal(matchesMessageFilters(base, { pinned: true }), false);
+});
+
+test('bulk deletion applies delete and fetch pacing delays', async () => {
+  const sleeps = [];
+  const page = Array.from({ length: 100 }, (_, index) => ({
+    id: String(1000 - index),
+    author: { id: index === 0 ? 'me' : 'other' },
+    timestamp: '2024-01-01T12:00:00Z',
+    content: 'message',
+  }));
+  let pageCalls = 0;
+  const result = await deleteOwnMessagesInChannel({
+    api: {
+      request: async (route, options = {}) => {
+        if (options.method === 'DELETE') return { ok: true, status: 204, data: null };
+        pageCalls++;
+        return { ok: true, status: 200, data: pageCalls === 1 ? page : [] };
+      },
+    },
+    channelId: '10',
+    userId: 'me',
+    delayMs: 500,
+    jitterMs: 0,
+    fetchDelayMs: 300,
+    sleepImpl: async ms => { sleeps.push(ms); },
+  });
+  assert.equal(result.deleted, 1);
+  assert.deepEqual(sleeps, [500, 300]);
+});
+
 test('bulk deletion stops if fetching messages fails', async () => {
   const result = await deleteOwnMessagesInChannel({
     api: { request: async () => ({ ok: false, status: 401, kind: 'auth', error: 'Unauthorized' }) },
@@ -564,13 +608,21 @@ test('history exports serialize JSON, TXT and escaped HTML locally', () => {
   assert.throws(() => formatExport(messages, 'xml'), /Unsupported export format/);
 });
 
-test('userscript metadata removes upstream update URLs and keeps attribution/license', () => {
+test('userscript metadata preserves full feature UI, rate controls, auto capture and Engram author', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'discord-plus.user.js'), 'utf8');
   assert.doesNotMatch(source, /@updateURL/);
   assert.doesNotMatch(source, /@downloadURL/);
   assert.match(source, /@license\s+MIT/);
   assert.match(source, /@author\s+Engram/);
   assert.match(source, /@grant\s+none/);
-  assert.match(source, /Delete all my messages in this channel/);
   assert.doesNotMatch(source, /Verify bot/i);
+  for (const tab of ['delete', 'logger', 'ghost', 'export', 'token', 'local', 'about']) {
+    assert.match(source, new RegExp(`data-tab="${tab}"`));
+  }
+  assert.match(source, /id="dp2-delay"/);
+  assert.match(source, /id="dp2-fetch-delay"/);
+  assert.match(source, /id="dp2-local-dir"/);
+  assert.match(source, /id="dp2-toast"|showToast/);
+  assert.match(source, /MutationObserver/);
+  assert.match(source, /TOGGLE_POS_KEY/);
 });
