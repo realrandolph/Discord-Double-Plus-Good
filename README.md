@@ -31,8 +31,6 @@ step is required.
   HTML, JSON or TXT with configurable message limit.
 - **Token tab:** automatic session token capture when the interface opens
   (works in Firefox without DevTools), account info, Detect, Copy and Clear.
-- **Local tab:** imports Discord's official data package JSON/CSV files for
-  local review and HTML/JSON/TXT export without network requests.
 - **About tab:** feature overview, license and attribution.
 - **Responsive chrome:** horizontally scrollable tabs (scrollbar plus mouse-wheel/trackpad support) and a single X close button in the header.
 - **Repositionable D++G toggle:** matches the original script's initial
@@ -51,8 +49,7 @@ npm test
 Mocked tests cover token capture success/failure, account lookup, API
 error/rate-limit handling, paginated bulk deletion of only the target account's
 messages, message filters, request pacing delays, stop/cancellation and critical
-failure behavior, CSV/JSON data package import, export escaping and UI feature
-presence.
+failure behavior and UI feature presence.
 
 ## Attribution and license
 

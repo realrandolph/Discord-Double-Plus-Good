@@ -27,9 +27,6 @@ const {
   matchesMessageFilters,
   increasePacingDelay,
   applyJitter,
-  parseCsv,
-  importPackageTexts,
-  formatExport,
 } = core;
 
 function fakeResponse(status, body, headers = {}) {
@@ -918,80 +915,6 @@ test('message element IDs and removed-node collection work for logger/ghost trac
   assert.deepEqual(collectRemovedMessageElements(container), [child]);
 });
 
-test('CSV parser handles BOM, quotes, escaped quotes, commas and newlines', () => {
-  const csv = '\uFEFFID,Contents,Timestamp\r\n1,"Hello, ""world""","2024-01-01"\r\n2,"line one\nline two","2024-01-02"\r\n';
-  const rows = parseCsv(csv);
-  assert.equal(rows.length, 2);
-  assert.equal(rows[0].Contents, 'Hello, "world"');
-  assert.equal(rows[1].Contents, 'line one\nline two');
-});
-
-test('data package import maps channel metadata, CSV/JSON messages, dedupes and reports errors', () => {
-  const result = importPackageTexts([
-    {
-      name: 'messages/index.json',
-      text: JSON.stringify([
-        { id: '123456789', type: 3, name: 'General' },
-        { id: '987654321', type: 1, recipients: [{ username: 'friend' }] },
-      ]),
-    },
-    {
-      name: 'messages/c123456789/messages.json',
-      text: JSON.stringify({
-        messages: [
-          { id: 'm1', timestamp: '2024-01-01T10:00:00Z', content: 'hello', author: { id: 'u1', username: 'alice' } },
-          { id: 'm2', timestamp: '2024-01-01T11:00:00Z', content: 'hi', author: { id: 'u2', username: 'bob' } },
-        ],
-      }),
-    },
-    {
-      name: 'messages/c987654321/messages.csv',
-      text: 'ID,Timestamp,Contents,Author,AuthorID\nc1,2024-01-02T10:00:00Z,"csv, message",friend,u3\nc1,2024-01-02T10:00:00Z,duplicate,friend,u3\n',
-    },
-    { name: 'messages/bad.json', text: '{not json' },
-  ]);
-
-  assert.equal(result.errors.length, 1);
-  assert.match(result.errors[0], /bad\.json/);
-  assert.equal(result.messages.length, 3);
-  const general = result.messages.find(m => m.id === 'm1');
-  assert.equal(general.channelId, '123456789');
-  assert.equal(general.channelName, 'General');
-  assert.equal(general.author, 'alice');
-  const friendMessage = result.messages.find(m => m.id === 'c1');
-  assert.equal(friendMessage.channelId, '987654321');
-  assert.equal(friendMessage.channelName, 'friend');
-  assert.equal(friendMessage.content, 'csv, message');
-  assert.equal(friendMessage.author, 'friend');
-  assert.deepEqual(result.channels.sort(), ['123456789', '987654321']);
-});
-
-test('history exports serialize JSON, TXT and escaped HTML locally', () => {
-  const messages = [{
-    id: '1',
-    timestamp: '2024-01-01T12:00:00Z',
-    author: '<Alice>',
-    authorId: '42',
-    channelId: '10',
-    channelName: 'General',
-    content: '<script>alert(1)</script>\nsecond line',
-  }];
-  const generatedAt = '2024-01-02T00:00:00.000Z';
-
-  const json = JSON.parse(formatExport(messages, 'json', { generatedAt }));
-  assert.equal(json.count, 1);
-  assert.equal(json.messages[0].content, messages[0].content);
-
-  const txt = formatExport(messages, 'txt', { generatedAt });
-  assert.match(txt, /<Alice> \(General\): <script>alert\(1\)<\/script>/);
-
-  const html = formatExport(messages, 'html', { generatedAt });
-  assert.match(html, /&lt;Alice&gt;/);
-  assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
-  assert.doesNotMatch(html, /<script>alert\(1\)<\/script>/);
-  assert.throws(() => formatExport(messages, 'xml'), /Unsupported export format/);
-});
-
 test('userscript metadata preserves full feature UI, rate controls, auto capture and Engram author', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'discord-plus.user.js'), 'utf8');
   assert.doesNotMatch(source, /@updateURL/);
@@ -1000,12 +923,11 @@ test('userscript metadata preserves full feature UI, rate controls, auto capture
   assert.match(source, /@author\s+Engram/);
   assert.match(source, /@grant\s+none/);
   assert.doesNotMatch(source, /Verify bot/i);
-  for (const tab of ['delete', 'logger', 'ghost', 'export', 'token', 'local', 'about']) {
+  for (const tab of ['delete', 'logger', 'ghost', 'export', 'token', 'about']) {
     assert.match(source, new RegExp(`data-tab="${tab}"`));
   }
   assert.match(source, /id="dp2-delay"/);
   assert.match(source, /id="dp2-fetch-delay"/);
-  assert.match(source, /id="dp2-local-dir"/);
   assert.match(source, /id="dp2-toast"|showToast/);
   assert.match(source, /MutationObserver/);
   assert.match(source, /TOGGLE_POS_KEY/);
@@ -1019,6 +941,8 @@ test('userscript metadata preserves full feature UI, rate controls, auto capture
   assert.doesNotMatch(source, /dp2-drag-dot/);
   assert.match(source, /tabsEl\.addEventListener\('wheel'/);
   assert.match(source, /id="chk-edit"/);
+  assert.doesNotMatch(source, /data-tab="local"/);
+  assert.doesNotMatch(source, /dp2-local-/);
   assert.match(source, /id="dp2-exp-token-status"/);
   assert.match(source, /updateExportTokenHint/);
   assert.match(source, /dataset\.tooltip/);

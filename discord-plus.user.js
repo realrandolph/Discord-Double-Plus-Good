@@ -16,7 +16,7 @@
 // @name:th            Discord Plus+ V1 — ลบข้อความจำนวนมาก, บันทึกข้อความ, Ghost Ping และส่งออก
 // @name:ar            Discord Plus+ V1 — الحذف الجماعي, تسجيل الرسائل, Ghost Ping والتصدير
 
-// @description        🗑 Bulk delete YOUR messages in any channel or DM using Discord API v10 (smart rate-limit, retry, date/content filters). 👁 Log deleted messages in real-time. 👻 Auto-detect ghost pings with toast alerts. 📦 Export channel history to HTML/JSON/TXT. 🔑 Automatic token capture + account info. Local data-package import/export. All-in-one Discord web toolkit — no data leaves your browser.
+// @description        🗑 Bulk delete YOUR messages in any channel or DM using Discord API v10 (smart rate-limit, retry, date/content filters). 👁 Log deleted messages in real-time. 👻 Auto-detect ghost pings with toast alerts. 📦 Export channel history to HTML/JSON/TXT. 🔑 Automatic token capture + account info. All-in-one Discord web toolkit — no data leaves your browser.
 // @description:vi     🗑 Xóa hàng loạt TIN NHẮN CỦA BẠN trong bất kỳ kênh hoặc DM nào bằng Discord API v10 (giới hạn tốc độ thông minh, thử lại, bộ lọc ngày/nội dung). 👁 Ghi lại tin nhắn bị xóa theo thời gian thực. 👻 Tự động phát hiện ghost ping với thông báo. 📦 Xuất lịch sử kênh sang HTML/JSON/TXT. 🔑 Phát hiện token một cú nhấp + thông tin tài khoản. Bộ công cụ Discord web all-in-one — không có dữ liệu rời khỏi trình duyệt của bạn.
 // @description:zh-CN  🗑 使用 Discord API v10 批量删除任意频道或私聊中的消息（智能限速、重试、日期/内容过滤）。👁 实时记录被删消息。👻 自动检测 Ghost Ping 并弹出提示。📦 将频道历史导出为 HTML/JSON/TXT。🔑 一键获取 Token + 账户信息。全能 Discord 工具包——数据不离开您的浏览器。
 // @description:ru     🗑 Массовое удаление ВАШИХ сообщений в любом канале или ЛС через Discord API v10 (умный rate-limit, повторные попытки, фильтры по дате и содержимому). 👁 Логирование удалённых сообщений в реальном времени. 👻 Автодетект ghost ping с уведомлениями. 📦 Экспорт истории канала в HTML/JSON/TXT. 🔑 Автоопределение токена + информация об аккаунте.
@@ -34,7 +34,7 @@
 // @description:ar     🗑 احذف رسائلك بشكل جماعي في أي قناة أو DM باستخدام Discord API v10 (حد معدل ذكي، إعادة المحاولة، فلاتر التاريخ/المحتوى). 👁 سجّل الرسائل المحذوفة في الوقت الفعلي. 👻 اكتشف Ghost Ping تلقائيًا مع إشعارات. 📦 صدّر تاريخ القناة بصيغة HTML/JSON/TXT. 🔑 كشف التوكن بنقرة واحدة + معلومات الحساب. لا تغادر أي بيانات متصفحك.
 
 // @namespace          https://github.com/realrandolph/Discord-Double-Plus-Good
-// @version            3.2.9
+// @version            3.3.0
 // @author             Engram
 // @license            MIT
 
@@ -53,13 +53,12 @@
 'use strict';
 
 // ─── CONSTANTS ───────────────────────────────────────────────────────────────
-const VERSION        = '3.2.9';
+const VERSION        = '3.3.0';
 const API            = 'https://discord.com/api/v10';
 const DISCORD_EPOCH  = 1420070400000n;
 const MAX_RETRIES    = 5;
 const PANEL_ID       = 'dp2_panel';
 const TOGGLE_ID      = 'dp2_toggle';
-const DATA_PACKAGE_URL = 'https://support.discord.com/hc/en-us/articles/360004027692-Requesting-a-Copy-of-your-Data';
 const DELETE_STOP_KINDS = new Set(['auth', 'permission', 'security', 'rate_limit', 'network', 'server']);
 
 // ─── STATE ───────────────────────────────────────────────────────────────────
@@ -1328,230 +1327,6 @@ async function exportChannel(channelId, format, limit, fetchDelayMs = 100, jitte
   appendLog(`✅ Saved as discord-${channelId}.${format === 'json' ? 'json' : format === 'txt' ? 'txt' : 'html'}`, 'ok');
 }
 
-// ─── LOCAL DATA PACKAGE IMPORT / EXPORT ──────────────────────────────────────
-function parseCsv(text) {
-  if (typeof text !== 'string' || !text) return [];
-  const rows = [];
-  let row = [];
-  let field = '';
-  let inQuotes = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (inQuotes) {
-      if (ch === '"') {
-        if (text[i + 1] === '"') { field += '"'; i++; }
-        else inQuotes = false;
-      } else field += ch;
-      continue;
-    }
-    if (ch === '"') inQuotes = true;
-    else if (ch === ',') { row.push(field); field = ''; }
-    else if (ch === '\r' || ch === '\n') {
-      if (ch === '\r' && text[i + 1] === '\n') i++;
-      row.push(field); rows.push(row); row = []; field = '';
-    } else field += ch;
-  }
-  if (field.length || row.length) { row.push(field); rows.push(row); }
-  const nonEmpty = rows.filter(r => r.some(cell => String(cell).trim() !== ''));
-  if (!nonEmpty.length) return [];
-  const headers = nonEmpty[0].map(header => String(header).replace(/^\uFEFF/, '').trim());
-  return nonEmpty.slice(1).map(cells => {
-    const obj = {};
-    headers.forEach((header, index) => { obj[header] = cells[index] ?? ''; });
-    return obj;
-  });
-}
-
-function findField(obj, names) {
-  if (!obj || typeof obj !== 'object') return undefined;
-  const lowerNames = new Set(names.map(name => name.toLowerCase()));
-  for (const key of Object.keys(obj)) if (lowerNames.has(key.toLowerCase())) return obj[key];
-  return undefined;
-}
-
-function stringifyField(value) {
-  if (value == null) return '';
-  if (typeof value === 'string') return value;
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  try { return JSON.stringify(value); } catch (_) { return String(value); }
-}
-
-function channelIdFromPath(path) {
-  const match = String(path || '').match(/(?:^|\/|c)(\d{5,})(?:\/|$)/);
-  return match ? match[1] : null;
-}
-
-function normalizeMessageRecord(raw, meta = {}) {
-  if (!raw || typeof raw !== 'object') return null;
-  const authorObj = raw.author && typeof raw.author === 'object' ? raw.author : null;
-  const idValue = findField(raw, ['id', 'message_id', 'message id']);
-  const contentValue = findField(raw, ['content', 'contents', 'message', 'text']);
-  const timestampValue = findField(raw, ['timestamp', 'time', 'date', 'created_at']);
-  const authorIdValue = findField(raw, ['author_id', 'authorid', 'author id', 'user_id', 'userid']);
-  const authorNameValue = findField(raw, ['author', 'author_name', 'author_username', 'username', 'nickname']);
-  const channelIdValue = findField(raw, ['channel_id', 'channelid', 'channel id']);
-  const attachmentsValue = findField(raw, ['attachments']);
-  const content = stringifyField(contentValue);
-  const id = stringifyField(idValue);
-  const timestamp = stringifyField(timestampValue);
-  if (!id && !content && !timestamp) return null;
-  const authorId = authorObj?.id != null ? String(authorObj.id) : stringifyField(authorIdValue);
-  let author = authorObj
-    ? String(authorObj.global_name || authorObj.globalName || authorObj.username || authorObj.id || 'Unknown')
-    : stringifyField(authorNameValue);
-  if (!author && authorId) author = authorId;
-  if (!author) author = 'Unknown';
-  const channelId = stringifyField(channelIdValue) || meta.channelId || channelIdFromPath(meta.sourceFile) || '';
-  const channelName = meta.channelNames?.[channelId] || meta.channelName || '';
-  return {
-    id: id || `${meta.sourceFile || 'import'}:${meta.rowIndex ?? 0}`,
-    timestamp,
-    authorId,
-    author,
-    content,
-    channelId,
-    channelName,
-    attachments: attachmentsValue == null ? '' : stringifyField(attachmentsValue),
-    sourceFile: meta.sourceFile || '',
-  };
-}
-
-function extractMessageArray(json) {
-  if (Array.isArray(json)) {
-    if (json.some(item => item && typeof item === 'object' && (
-      'content' in item || 'Contents' in item || 'Content' in item || 'message' in item || 'timestamp' in item || 'Timestamp' in item
-    ))) return json;
-    return [];
-  }
-  if (!json || typeof json !== 'object') return [];
-  if (Array.isArray(json.messages)) return json.messages;
-  if (json.data && Array.isArray(json.data.messages)) return json.data.messages;
-  if ('content' in json || 'Contents' in json || 'Content' in json || 'message' in json) return [json];
-  return [];
-}
-
-function parseChannelIndex(json) {
-  const map = {};
-  const entries = Array.isArray(json) ? json : (Array.isArray(json?.channels) ? json.channels : []);
-  for (const entry of entries) {
-    if (!entry || typeof entry !== 'object' || entry.id == null) continue;
-    const recipients = Array.isArray(entry.recipients)
-      ? entry.recipients.map(r => r?.global_name || r?.globalName || r?.username).filter(Boolean).join(', ')
-      : '';
-    map[String(entry.id)] = String(entry.name || entry.channel_name || recipients || `Channel ${entry.id}`);
-  }
-  return map;
-}
-
-function importPackageTexts(fileTexts) {
-  const inputs = Array.isArray(fileTexts) ? fileTexts : [];
-  const channelNames = {};
-  const errors = [];
-  const parsedFiles = [];
-  for (const input of inputs) {
-    const name = String(input?.name || 'import');
-    const text = typeof input?.text === 'string' ? input.text : '';
-    const lower = name.toLowerCase();
-    try {
-      if (lower.endsWith('.json') && /(?:^|\/)index\.json$/.test(lower)) {
-        Object.assign(channelNames, parseChannelIndex(JSON.parse(text)));
-        continue;
-      }
-    } catch (err) {
-      errors.push(`${name}: ${err?.message || 'Invalid JSON'}`);
-      continue;
-    }
-    parsedFiles.push({ name, text, lower });
-  }
-  const messages = [];
-  const seen = new Set();
-  for (const file of parsedFiles) {
-    const { name, text, lower } = file;
-    let records = [];
-    try {
-      if (lower.endsWith('.json')) records = extractMessageArray(JSON.parse(text));
-      else if (lower.endsWith('.csv')) records = parseCsv(text);
-      else if (lower.endsWith('.txt')) records = text.split(/\r?\n/).filter(line => line.trim()).map((line, index) => ({ id: `${name}:${index}`, content: line }));
-      else continue;
-    } catch (err) {
-      errors.push(`${name}: ${err?.message || 'Could not read file'}`);
-      continue;
-    }
-    records.forEach((record, index) => {
-      const normalized = normalizeMessageRecord(record, { sourceFile: name, rowIndex: index, channelNames });
-      if (!normalized) return;
-      const key = normalized.channelId && normalized.id && !normalized.id.startsWith(`${name}:`)
-        ? `${normalized.channelId}:${normalized.id}`
-        : `${name}:${normalized.id}`;
-      if (seen.has(key)) return;
-      seen.add(key);
-      messages.push(normalized);
-    });
-  }
-  const channels = [...new Set(messages.map(m => m.channelId).filter(Boolean))];
-  return { messages, channelNames, channels, errors };
-}
-
-function formatExport(messages, format, { generatedAt = new Date().toISOString() } = {}) {
-  const list = Array.isArray(messages) ? messages : [];
-  if (format === 'json') {
-    return JSON.stringify({
-      exportedAt: generatedAt,
-      count: list.length,
-      messages: list.map(m => ({
-        id: m.id, timestamp: m.timestamp, authorId: m.authorId, author: m.author,
-        channelId: m.channelId, channelName: m.channelName, content: m.content,
-        attachments: m.attachments, sourceFile: m.sourceFile,
-      })),
-    }, null, 2);
-  }
-  if (format === 'txt') {
-    const lines = [`Discord history export — ${generatedAt}`, `Messages: ${list.length}`, ''];
-    for (const m of list) {
-      const where = m.channelName || m.channelId || '';
-      lines.push(`[${m.timestamp || 'unknown time'}] ${m.author || 'Unknown'}${where ? ` (${where})` : ''}: ${m.content || ''}`);
-    }
-    return lines.join('\n');
-  }
-  if (format === 'html') {
-    const rows = list.map(m => `<tr>
-      <td>${esc(m.timestamp)}</td>
-      <td>${esc(m.author)}${m.authorId ? ` <span class="muted">(${esc(m.authorId)})</span>` : ''}</td>
-      <td>${esc(m.channelName || m.channelId || '')}</td>
-      <td class="content">${esc(m.content).replace(/\n/g, '<br>')}</td>
-      <td><code>${esc(m.id)}</code></td>
-    </tr>`).join('\n');
-    return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Discord history export</title>
-<style>
-body{font-family:system-ui,-apple-system,Segoe UI,sans-serif;margin:24px;color:#1f2328;background:#fff}
-h1{font-size:20px} .muted{color:#656d76;font-size:12px}
-table{border-collapse:collapse;width:100%;font-size:13px}
-th,td{border:1px solid #d0d7de;padding:6px 8px;text-align:left;vertical-align:top}
-th{background:#f6f8fa;position:sticky;top:0}
-.content{white-space:normal;word-break:break-word}
-code{font-size:11px;color:#57606a}
-</style>
-</head>
-<body>
-<h1>Discord history export</h1>
-<p class="muted">Exported ${esc(generatedAt)} · ${list.length} message${list.length === 1 ? '' : 's'}</p>
-<table>
-<thead><tr><th>Timestamp</th><th>Author</th><th>Channel</th><th>Content</th><th>Message ID</th></tr></thead>
-<tbody>
-${rows}
-</tbody>
-</table>
-</body>
-</html>`;
-  }
-  throw new Error(`Unsupported export format: ${format}`);
-}
-
 // ─── TOAST ───────────────────────────────────────────────────────────────────
 function showToast(title, body, color = '#7a2a2a') {
   document.getElementById('dp2_toast')?.remove();
@@ -2155,7 +1930,6 @@ function buildPanel() {
       <div class="dp2-tab" data-tab="ghost">👻 Ghost</div>
       <div class="dp2-tab" data-tab="export">📦 Export</div>
       <div class="dp2-tab" data-tab="token">🔑 Token</div>
-      <div class="dp2-tab" data-tab="local">📂 Local</div>
       <div class="dp2-tab" data-tab="about">ℹ About</div>
     </div>
 
@@ -2316,40 +2090,6 @@ function buildPanel() {
         </div>
       </div>
 
-      <!-- ═══ LOCAL DATA ═══ -->
-      <div class="dp2-pane" id="dp2-pane-local">
-        <div class="dp2-card">
-          <div class="dp2-lbl">Local Data Package Import</div>
-          <p style="font-size:11px;color:rgba(215,208,194,.3);font-weight:700;margin-bottom:8px">
-            Import messages JSON/CSV files from Discord's official data package. Everything is processed locally in your browser.
-          </p>
-          <div class="dp2-field" style="margin-bottom:8px">
-            <label>Extracted package folder (recommended)</label>
-            <input class="dp2-input" id="dp2-local-dir" type="file" webkitdirectory multiple style="padding:6px">
-          </div>
-          <div class="dp2-field">
-            <label>Or individual package files</label>
-            <input class="dp2-input" id="dp2-local-files" type="file" multiple accept=".json,.csv,.txt" style="padding:6px">
-          </div>
-          <div class="dp2-warn" style="margin-top:8px">Local processing only. <a href="${DATA_PACKAGE_URL}" target="_blank" rel="noopener" style="color:#c59a6b">Request your data package</a>.</div>
-        </div>
-        <div class="dp2-card">
-          <div class="dp2-lbl">Imported Messages <span id="dp2-local-cnt" style="color:#c59a6b"></span></div>
-          <div class="dp2-field" style="margin-bottom:8px">
-            <label>Filter</label>
-            <input class="dp2-input" id="dp2-local-search" type="search" placeholder="Search author, channel or content">
-          </div>
-          <div id="dp2-local-status" style="font-size:10.5px;color:rgba(215,208,194,.4);font-weight:700;margin-bottom:6px"></div>
-          <div class="dp2-list" id="dp2-local-list"><div class="dp2-list-empty">No messages imported yet.</div></div>
-        </div>
-        <div class="dp2-btn-row">
-          <button class="dp2-btn dp2-btn-secondary" id="dp2-local-clear">Clear</button>
-          <button class="dp2-btn dp2-btn-secondary" id="dp2-export-json" disabled>JSON</button>
-          <button class="dp2-btn dp2-btn-secondary" id="dp2-export-html" disabled>HTML</button>
-          <button class="dp2-btn dp2-btn-secondary" id="dp2-export-txt" disabled>TXT</button>
-        </div>
-      </div>
-
       <!-- ═══ TOKEN ═══ -->
       <div class="dp2-pane" id="dp2-pane-token">
         <div class="dp2-card">
@@ -2380,7 +2120,6 @@ function buildPanel() {
             <li>Bulk delete — filters, search fallback, pacing</li>
             <li>Deleted-message logger, ghost pings, exports</li>
             <li>Automatic session capture — no DevTools needed</li>
-            <li>Local data-package import/export</li>
             <li>Draggable panel · Alt+D toggle · 100% local</li>
           </ul>
           <div style="font-size:10px;color:rgba(215,208,194,.3);margin-top:10px;font-weight:700">
@@ -2842,93 +2581,6 @@ function wire(panel, tog) {
     updateExportTokenHint();
   };
 
-  // ── Local data tab ──
-  let importedMessages = [];
-  const localDirInput = panel.querySelector('#dp2-local-dir');
-  const localFilesInput = panel.querySelector('#dp2-local-files');
-  const localSearchInput = panel.querySelector('#dp2-local-search');
-  const localStatusEl = panel.querySelector('#dp2-local-status');
-  const localListEl = panel.querySelector('#dp2-local-list');
-  const localCntEl = panel.querySelector('#dp2-local-cnt');
-  const exportButtons = {
-    json: panel.querySelector('#dp2-export-json'),
-    html: panel.querySelector('#dp2-export-html'),
-    txt: panel.querySelector('#dp2-export-txt'),
-  };
-
-  const getFilteredLocal = () => {
-    const query = localSearchInput.value.trim().toLowerCase();
-    return importedMessages.filter(message => {
-      if (!query) return true;
-      return [message.author, message.authorId, message.channelName, message.channelId, message.content, message.id]
-        .some(value => String(value || '').toLowerCase().includes(query));
-    });
-  };
-
-  const renderLocal = (extraNote = '') => {
-    const filtered = getFilteredLocal();
-    const total = importedMessages.length;
-    const channels = new Set(importedMessages.map(m => m.channelId).filter(Boolean)).size;
-    if (localCntEl) localCntEl.textContent = `(${total})`;
-    localStatusEl.textContent = total
-      ? `Imported ${total} message(s) from ${channels} channel(s).${extraNote}`
-      : `No messages imported yet.${extraNote}`;
-    for (const button of Object.values(exportButtons)) button.disabled = !total;
-    if (!filtered.length) {
-      localListEl.innerHTML = '<div class="dp2-list-empty">No messages to show.</div>';
-      return;
-    }
-    localListEl.innerHTML = filtered.slice(0, 100).map(message => `
-      <div class="dp2-li">
-        <div class="dp2-li-head">
-          <span class="dp2-li-author">${esc(message.author)}</span>
-          <span class="dp2-li-time">${esc(fmtTime(message.timestamp))}</span>
-        </div>
-        <div class="dp2-li-body">${esc(message.channelName || message.channelId || '')} · ${esc(String(message.content || '').slice(0, 300))}</div>
-      </div>`).join('');
-  };
-
-  const handleLocalFiles = async input => {
-    const files = [...(input.files || [])];
-    if (!files.length) return;
-    localStatusEl.textContent = 'Reading selected files locally…';
-    try {
-      const fileTexts = await Promise.all(files.map(async file => ({
-        name: file.webkitRelativePath || file.name,
-        text: await file.text(),
-      })));
-      const result = importPackageTexts(fileTexts);
-      importedMessages = result.messages;
-      const errorNote = result.errors.length ? ` Skipped ${result.errors.length} file(s): ${result.errors.join('; ')}` : '';
-      renderLocal(errorNote);
-    } catch (err) {
-      localStatusEl.textContent = `Import error: ${err?.message || 'Could not read files'}`;
-    } finally {
-      input.value = '';
-    }
-  };
-
-  localDirInput.addEventListener('change', () => handleLocalFiles(localDirInput));
-  localFilesInput.addEventListener('change', () => handleLocalFiles(localFilesInput));
-  localSearchInput.addEventListener('input', () => renderLocal());
-  panel.querySelector('#dp2-local-clear').onclick = () => {
-    importedMessages = [];
-    renderLocal();
-  };
-  for (const [format, button] of Object.entries(exportButtons)) {
-    button.addEventListener('click', () => {
-      if (!importedMessages.length) return;
-      try {
-        const mime = format === 'json' ? 'application/json' : (format === 'html' ? 'text/html' : 'text/plain');
-        const stamp = new Date().toISOString().slice(0, 10);
-        downloadText(`discord-history-${stamp}.${format}`, formatExport(importedMessages, format), `${mime};charset=utf-8`);
-      } catch (err) {
-        localStatusEl.textContent = `Export error: ${err?.message || 'Export failed'}`;
-      }
-    });
-  }
-  renderLocal();
-
   // Alt+D shortcut
   document.addEventListener('keydown', e => {
     if (e.altKey && (e.key === 'd' || e.key === 'D')) {
@@ -3012,11 +2664,5 @@ if (typeof module !== 'undefined' && module.exports) {
     snowflakeFromDate,
     increasePacingDelay,
     applyJitter,
-    parseCsv,
-    normalizeMessageRecord,
-    extractMessageArray,
-    parseChannelIndex,
-    importPackageTexts,
-    formatExport,
   };
 }
