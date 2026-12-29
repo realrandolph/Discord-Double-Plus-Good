@@ -34,7 +34,7 @@
 // @description:ar     🗑 احذف رسائلك بشكل جماعي في أي قناة أو DM باستخدام Discord API v10 (حد معدل ذكي، إعادة المحاولة، فلاتر التاريخ/المحتوى). 👁 سجّل الرسائل المحذوفة في الوقت الفعلي. 👻 اكتشف Ghost Ping تلقائيًا مع إشعارات. 📦 صدّر تاريخ القناة بصيغة HTML/JSON/TXT. 🔑 كشف التوكن بنقرة واحدة + معلومات الحساب. لا تغادر أي بيانات متصفحك.
 
 // @namespace          https://github.com/realrandolph/Discord-Double-Plus-Good
-// @version            3.0.1
+// @version            3.1.0
 // @author             Engram
 // @license            MIT
 // @homepageURL        https://discord.com/invite/gGXJVSyF8W
@@ -55,7 +55,7 @@
 'use strict';
 
 // ─── CONSTANTS ───────────────────────────────────────────────────────────────
-const VERSION        = '3.0.1';
+const VERSION        = '3.1.0';
 const API            = 'https://discord.com/api/v10';
 const DISCORD_EPOCH  = 1420070400000n;
 const COMMUNITY      = 'https://discord.com/invite/gGXJVSyF8W';
@@ -457,6 +457,7 @@ class DiscordApi {
     sleepImpl = sleep,
     baseUrl = API,
     max429Retries = MAX_RETRIES,
+    retryBufferMs = 250,
     onRateLimit = null,
   } = {}) {
     this.token = token;
@@ -465,6 +466,7 @@ class DiscordApi {
     this.sleepImpl = sleepImpl;
     this.baseUrl = baseUrl;
     this.max429Retries = max429Retries;
+    this.retryBufferMs = retryBufferMs;
     this.onRateLimit = onRateLimit;
     this.cooldowns = new Map();
   }
@@ -534,7 +536,7 @@ class DiscordApi {
           try { this.onRateLimit(waitSeconds, status, apiMessage); } catch (_) {}
         }
         if (attempt < this.max429Retries) {
-          await this.sleepImpl(waitSeconds * 1000);
+          await this.sleepImpl(waitSeconds * 1000 + Math.max(0, this.retryBufferMs));
           continue;
         }
         return { ok: false, status, kind: 'rate_limit', error: apiMessage || 'Rate limited — stopped after retries' };
@@ -627,31 +629,233 @@ function matchesMessageFilters(message, filters = {}) {
   return true;
 }
 
-async function deleteOwnMessagesInChannel({
-  api,
+function snowflakeForDateBound(value, { addOneMs = false } = {}) {
+  if (!value) return null;
+  const ms = value instanceof Date ? value.getTime() : Number(value);
+  if (!Number.isFinite(ms)) return null;
+  return snowflakeFromDate(new Date(ms + (addOneMs ? 1 : 0)));
+}
+
+function flattenSearchMessages(data) {
+  const raw = Array.isArray(data?.messages) ? data.messages : [];
+  const flattened = [];
+  for (const entry of raw) {
+    if (Array.isArray(entry)) {
+      for (const item of entry) if (item && typeof item === 'object') flattened.push(item);
+    } else if (entry && typeof entry === 'object') {
+      flattened.push(entry);
+    }
+  }
+  return flattened;
+}
+
+async function requestSearchPage(api, {
+  guildId,
   channelId,
   userId,
   filters = {},
+  maxId = null,
+  sleepImpl = sleep,
+  max202Retries = 3,
+  onSearchWait = null,
+}) {
+  const params = new URLSearchParams();
+  params.set('author_id', String(userId));
+  params.set('limit', '25');
+  if (guildId) params.set('channel_id', String(channelId));
+  if (maxId) params.set('max_id', maxId);
+  if (filters.content) params.set('content', String(filters.content));
+  const minId = snowflakeForDateBound(filters.minDate);
+  if (minId) params.set('min_id', minId);
+  if (filters.hasLink && !filters.hasFile) params.set('has', 'link');
+  else if (filters.hasFile) params.set('has', 'file');
+  params.set('include_nsfw', filters.nsfw ? 'true' : 'false');
+
+  const endpoint = guildId
+    ? `/guilds/${encodeURIComponent(guildId)}/messages/search?${params.toString()}`
+    : `/channels/${encodeURIComponent(channelId)}/messages/search?${params.toString()}`;
+
+  let res = await api.request(endpoint);
+  let retries = 0;
+  while (res.ok && Number(res.status) === 202 && retries < max202Retries) {
+    retries++;
+    if (onSearchWait) onSearchWait(2000, retries);
+    await sleepImpl(2000);
+    res = await api.request(endpoint);
+  }
+  if (res.ok && Number(res.status) === 202) {
+    return {
+      ok: false,
+      status: 202,
+      kind: 'search_unavailable',
+      error: 'Discord search index is still warming up',
+      fallback: true,
+    };
+  }
+  if (!res.ok) {
+    return {
+      ...res,
+      fallback: res.kind === 'request' && [400, 404, 405, 422].includes(Number(res.status)),
+    };
+  }
+  return res;
+}
+
+async function deleteMessageBatch({
+  api,
+  channelId,
+  messages,
+  result,
   delayMs = 0,
   jitterMs = 0,
-  fetchDelayMs = 0,
   sleepImpl = sleep,
   onProgress,
   shouldStop,
 }) {
-  const result = {
-    pages: 0,
-    scanned: 0,
-    ownFound: 0,
-    attempted: 0,
-    deleted: 0,
-    failed: 0,
-    stopped: false,
-    stopReason: null,
-    failures: [],
-  };
   const isStopped = () => typeof shouldStop === 'function' && shouldStop();
-  let before = null;
+  const nextDelay = () => Math.max(0, delayMs) + (jitterMs > 0 ? Math.floor(Math.random() * jitterMs) : 0);
+
+  for (const message of messages) {
+    if (isStopped()) {
+      result.stopped = true;
+      result.stopReason = { kind: 'cancelled', error: 'Stopped by user' };
+      return false;
+    }
+    result.attempted++;
+    const del = await api.request(
+      `/channels/${encodeURIComponent(channelId)}/messages/${encodeURIComponent(message.id)}`,
+      { method: 'DELETE' },
+    );
+    if (del.ok) {
+      result.deleted++;
+      if (onProgress) onProgress({ type: 'deleted', message, progress: result });
+      const wait = nextDelay();
+      if (wait > 0) await sleepImpl(wait);
+      continue;
+    }
+    result.failed++;
+    result.failures.push({ id: message.id, kind: del.kind, status: del.status, error: del.error });
+    if (onProgress) onProgress({ type: 'failed', message, result: del, progress: result });
+    if (DELETE_STOP_KINDS.has(del.kind)) {
+      result.stopped = true;
+      result.stopReason = { kind: del.kind, status: del.status, error: del.error };
+      return false;
+    }
+    const wait = nextDelay();
+    if (wait > 0) await sleepImpl(wait);
+  }
+  return true;
+}
+
+async function searchAndDeleteOwnMessages({
+  api,
+  channelId,
+  guildId,
+  userId,
+  filters,
+  delayMs,
+  jitterMs,
+  searchDelayMs,
+  sleepImpl,
+  onProgress,
+  shouldStop,
+  result,
+}) {
+  const isStopped = () => typeof shouldStop === 'function' && shouldStop();
+  const seen = new Set();
+  let maxId = snowflakeForDateBound(filters.maxDate, { addOneMs: true });
+  let firstRequest = true;
+
+  while (true) {
+    if (isStopped()) {
+      result.stopped = true;
+      result.stopReason = { kind: 'cancelled', error: 'Stopped by user' };
+      break;
+    }
+
+    const searchRes = await requestSearchPage(api, {
+      guildId,
+      channelId,
+      userId,
+      filters,
+      maxId,
+      sleepImpl,
+      onSearchWait: (waitMs, attempt) => {
+        if (onProgress) onProgress({ type: 'search-wait', waitMs, attempt, progress: result });
+      },
+    });
+
+    if (!searchRes.ok) {
+      if (firstRequest && searchRes.fallback) return { fallback: true, reason: searchRes };
+      result.stopped = true;
+      result.stopReason = { kind: searchRes.kind, status: searchRes.status, error: searchRes.error };
+      if (onProgress) onProgress({ type: 'fetch-failed', result: searchRes, progress: result });
+      break;
+    }
+    firstRequest = false;
+
+    const raw = flattenSearchMessages(searchRes.data);
+    if (!raw.length) break;
+
+    result.pages++;
+    result.scanned += raw.length;
+    const rawIds = raw.map(message => message.id).filter(Boolean);
+    let oldestRawId = null;
+    for (const id of rawIds) {
+      if (!oldestRawId || BigInt(id) < BigInt(oldestRawId)) oldestRawId = id;
+    }
+
+    const matched = [];
+    for (const message of raw) {
+      if (!message || !message.id) continue;
+      if (message.channel_id && String(message.channel_id) !== String(channelId)) continue;
+      if (!matchesMessageFilters(message, { ...filters, authorId: userId })) continue;
+      if (seen.has(String(message.id))) continue;
+      seen.add(String(message.id));
+      matched.push(message);
+    }
+    result.ownFound += matched.length;
+    if (onProgress) onProgress({ type: 'page', pageSize: raw.length, progress: result });
+
+    const keepGoing = await deleteMessageBatch({
+      api,
+      channelId,
+      messages: matched,
+      result,
+      delayMs,
+      jitterMs,
+      sleepImpl,
+      onProgress,
+      shouldStop,
+    });
+    if (!keepGoing) break;
+
+    if (raw.length < 25) break;
+    if (!oldestRawId) break;
+    const nextMaxId = (BigInt(oldestRawId) - 1n).toString();
+    if (maxId && BigInt(nextMaxId) >= BigInt(maxId)) break;
+    maxId = nextMaxId;
+    if (searchDelayMs > 0) await sleepImpl(searchDelayMs);
+  }
+  return { fallback: false };
+}
+
+async function historyAndDeleteOwnMessages({
+  api,
+  channelId,
+  userId,
+  filters,
+  delayMs,
+  jitterMs,
+  fetchDelayMs,
+  sleepImpl,
+  onProgress,
+  shouldStop,
+  result,
+}) {
+  const isStopped = () => typeof shouldStop === 'function' && shouldStop();
+  const minId = snowflakeForDateBound(filters.minDate);
+  let before = snowflakeForDateBound(filters.maxDate, { addOneMs: true });
 
   while (true) {
     if (isStopped()) {
@@ -677,46 +881,94 @@ async function deleteOwnMessagesInChannel({
     if (!page.length) break;
     result.pages++;
     result.scanned += page.length;
-    before = page[page.length - 1]?.id || null;
+    const pageOldestId = page[page.length - 1]?.id || null;
+    before = pageOldestId;
 
     const ownMessages = page.filter(message => matchesMessageFilters(message, { ...filters, authorId: userId }));
     result.ownFound += ownMessages.length;
     if (onProgress) onProgress({ type: 'page', pageSize: page.length, progress: result });
 
-    for (const message of ownMessages) {
-      if (isStopped()) {
-        result.stopped = true;
-        result.stopReason = { kind: 'cancelled', error: 'Stopped by user' };
-        break;
-      }
-      result.attempted++;
-      const del = await api.request(
-        `/channels/${encodeURIComponent(channelId)}/messages/${encodeURIComponent(message.id)}`,
-        { method: 'DELETE' },
-      );
-      if (del.ok) {
-        result.deleted++;
-        if (onProgress) onProgress({ type: 'deleted', message, progress: result });
-        const wait = Math.max(0, delayMs) + (jitterMs > 0 ? Math.floor(Math.random() * jitterMs) : 0);
-        if (wait > 0) await sleepImpl(wait);
-        continue;
-      }
-      result.failed++;
-      result.failures.push({ id: message.id, kind: del.kind, status: del.status, error: del.error });
-      if (onProgress) onProgress({ type: 'failed', message, result: del, progress: result });
-      if (DELETE_STOP_KINDS.has(del.kind)) {
-        result.stopped = true;
-        result.stopReason = { kind: del.kind, status: del.status, error: del.error };
-        break;
-      }
-      const wait = Math.max(0, delayMs) + (jitterMs > 0 ? Math.floor(Math.random() * jitterMs) : 0);
-      if (wait > 0) await sleepImpl(wait);
-    }
+    const keepGoing = await deleteMessageBatch({
+      api,
+      channelId,
+      messages: ownMessages,
+      result,
+      delayMs,
+      jitterMs,
+      sleepImpl,
+      onProgress,
+      shouldStop,
+    });
+    if (!keepGoing) break;
 
-    if (result.stopped) break;
+    if (minId && pageOldestId && BigInt(pageOldestId) < BigInt(minId)) break;
     if (!before || page.length < 100) break;
     if (fetchDelayMs > 0) await sleepImpl(fetchDelayMs);
   }
+}
+
+async function deleteOwnMessagesInChannel({
+  api,
+  channelId,
+  guildId = null,
+  userId,
+  filters = {},
+  delayMs = 0,
+  jitterMs = 0,
+  fetchDelayMs = 0,
+  searchDelayMs = null,
+  strategy = 'auto',
+  sleepImpl = sleep,
+  onProgress,
+  shouldStop,
+}) {
+  const result = {
+    strategy: null,
+    pages: 0,
+    scanned: 0,
+    ownFound: 0,
+    attempted: 0,
+    deleted: 0,
+    failed: 0,
+    stopped: false,
+    stopReason: null,
+    failures: [],
+  };
+
+  if (strategy !== 'history') {
+    result.strategy = guildId ? 'guild-search' : 'channel-search';
+    const searchOutcome = await searchAndDeleteOwnMessages({
+      api,
+      channelId,
+      guildId,
+      userId,
+      filters,
+      delayMs,
+      jitterMs,
+      searchDelayMs: searchDelayMs ?? fetchDelayMs,
+      sleepImpl,
+      onProgress,
+      shouldStop,
+      result,
+    });
+    if (!searchOutcome.fallback) return result;
+    if (onProgress) onProgress({ type: 'fallback', result: searchOutcome.reason, progress: result });
+  }
+
+  result.strategy = 'history';
+  await historyAndDeleteOwnMessages({
+    api,
+    channelId,
+    userId,
+    filters,
+    delayMs,
+    jitterMs,
+    fetchDelayMs,
+    sleepImpl,
+    onProgress,
+    shouldStop,
+    result,
+  });
   return result;
 }
 
@@ -747,6 +999,7 @@ async function runDelete(opts) {
     const result = await deleteOwnMessagesInChannel({
       api,
       channelId: opts.channelId,
+      guildId: opts.guildId || getGuildId() || null,
       userId: authorId,
       filters: {
         content: opts.content,
@@ -760,6 +1013,7 @@ async function runDelete(opts) {
       delayMs: opts.delayMs,
       jitterMs: 250,
       fetchDelayMs: opts.fetchDelayMs || 0,
+      searchDelayMs: opts.fetchDelayMs || 0,
       shouldStop: () => S.delStopped,
       onProgress: event => {
         const p = event.progress;
@@ -771,10 +1025,19 @@ async function runDelete(opts) {
           setStatus('running', `page ${p.pages} · scanned ${p.scanned} · deleted ${p.deleted}`);
         }
         if (event.type === 'page') {
-          appendLog(`Page ${p.pages}: scanned ${p.scanned} total, ${p.ownFound} matching, ${p.deleted} deleted`, 'info');
-        } else if (event.type === 'deleted') appendLog(`✓ ${event.message.id}`, 'ok');
-        else if (event.type === 'failed') appendLog(`✗ ${event.message.id}: ${event.result.error}`, 'error');
-        else if (event.type === 'fetch-failed') appendLog(`Fetch error: ${event.result.error}`, 'error');
+          const mode = p?.strategy && String(p.strategy).includes('search') ? 'Search' : 'History';
+          appendLog(`${mode} page ${p.pages}: scanned ${p.scanned}, ${p.ownFound} matching, ${p.deleted} deleted`, 'info');
+        } else if (event.type === 'deleted') {
+          appendLog(`✓ ${event.message.id}`, 'ok');
+        } else if (event.type === 'failed') {
+          appendLog(`✗ ${event.message.id}: ${event.result.error}`, 'error');
+        } else if (event.type === 'fetch-failed') {
+          appendLog(`Fetch error: ${event.result.error}`, 'error');
+        } else if (event.type === 'fallback') {
+          appendLog(`Search unavailable (${event.result?.error || 'unsupported'}); falling back to channel history scanning`, 'warn');
+        } else if (event.type === 'search-wait') {
+          appendLog(`Search indexing not ready — waiting ${(event.waitMs / 1000).toFixed(1)}s (attempt ${event.attempt})`, 'warn');
+        }
       },
     });
 
@@ -1660,7 +1923,7 @@ addStyle(`
 .dp2-status-dot.ok      { background:#7d9b6f; box-shadow:0 0 6px #7d9b6f; }
 .dp2-slider-name {
   font-size:10px; font-weight:800; color:rgba(215,208,194,.35);
-  min-width:40px; letter-spacing:.3px;
+  min-width:68px; letter-spacing:.3px; white-space:nowrap;
 }
 .dp2-btn:disabled { opacity:.4; cursor:not-allowed; }
 #dp2_toggle { touch-action:none; opacity:.78; }
@@ -1778,13 +2041,13 @@ function buildPanel() {
           <div class="dp2-lbl">Request pacing <span id="dp2-status-lbl" style="margin-left:6px;font-size:9px;color:rgba(215,208,194,.3)"><span class="dp2-status-dot" id="dp2-sdot"></span>Idle</span></div>
           <div class="dp2-slider-row">
             <span class="dp2-slider-name">Delete</span>
-            <input class="dp2-slider" id="dp2-delay" type="range" min="300" max="3000" value="750" step="50">
-            <span class="dp2-slider-val" id="dp2-delay-lbl">750ms</span>
+            <input class="dp2-slider" id="dp2-delay" type="range" min="300" max="3000" value="1000" step="50">
+            <span class="dp2-slider-val" id="dp2-delay-lbl">1000ms</span>
           </div>
           <div class="dp2-slider-row" style="margin-top:8px">
-            <span class="dp2-slider-name">Fetch</span>
-            <input class="dp2-slider" id="dp2-fetch-delay" type="range" min="0" max="2000" value="100" step="50">
-            <span class="dp2-slider-val" id="dp2-fetch-delay-lbl">100ms</span>
+            <span class="dp2-slider-name">Fetch/Search</span>
+            <input class="dp2-slider" id="dp2-fetch-delay" type="range" min="100" max="3000" value="1000" step="50">
+            <span class="dp2-slider-val" id="dp2-fetch-delay-lbl">1000ms</span>
           </div>
         </div>
 
@@ -2478,6 +2741,8 @@ if (typeof module !== 'undefined' && module.exports) {
     DiscordApi,
     fetchCurrentUser,
     deleteOwnMessagesInChannel,
+    requestSearchPage,
+    flattenSearchMessages,
     matchesMessageFilters,
     snowflakeFromDate,
     parseCsv,

@@ -8,8 +8,11 @@ step is required.
 
 - **Delete tab:** one-click bulk deletion of the current channel's messages
   authored by the logged-in account (or a specified author ID), with date,
-  content, link, file, NSFW and pinned filters. Includes **Delete delay** and
-  **Fetch delay** sliders for request pacing, rate-limit handling, explicit
+  content, link, file, NSFW and pinned filters. Uses Discord server-side message
+  search first for fast indexed finding, with automatic fallback to paginated
+  channel history when search is unavailable. Includes **Delete delay** and
+  **Fetch/Search delay** sliders (conservative defaults), rate-limit header
+  handling, 429 retry buffering, 202 search-index warm-up retries, explicit
   success/failure logging, Scanned/Deleted/Failed counters and Stop control.
 - **Logger tab:** captures messages removed from the Discord DOM in real time
   (500-message buffer) with JSON export.

@@ -19,6 +19,8 @@ const {
   DiscordApi,
   fetchCurrentUser,
   deleteOwnMessagesInChannel,
+  requestSearchPage,
+  flattenSearchMessages,
   matchesMessageFilters,
   parseCsv,
   importPackageTexts,
@@ -250,7 +252,7 @@ test('API client obeys rate limits, header fallbacks and pre-emptive cooldowns',
   });
   assert.equal((await api.request('/channels/1/messages')).ok, true);
   assert.equal(calls, 2);
-  assert.deepEqual(sleeps, [250]);
+  assert.deepEqual(sleeps, [500]);
 
   const exhaustedSleeps = [];
   let exhaustedCalls = 0;
@@ -267,7 +269,7 @@ test('API client obeys rate limits, header fallbacks and pre-emptive cooldowns',
   assert.equal(exhausted.ok, false);
   assert.equal(exhausted.kind, 'rate_limit');
   assert.equal(exhaustedCalls, 3);
-  assert.deepEqual(exhaustedSleeps, [100, 100]);
+  assert.deepEqual(exhaustedSleeps, [350, 350]);
 
   const headerSleeps = [];
   let headerCalls = 0;
@@ -281,7 +283,7 @@ test('API client obeys rate limits, header fallbacks and pre-emptive cooldowns',
     },
   });
   assert.equal((await headerApi.request('/channels/1/messages')).ok, true);
-  assert.deepEqual(headerSleeps, [200]);
+  assert.deepEqual(headerSleeps, [450]);
 
   const cooldownSleeps = [];
   let cooldownCalls = 0;
@@ -364,6 +366,7 @@ test('bulk deletion paginates the whole channel and deletes only the logged-in a
     api,
     channelId: '10',
     userId: 'me',
+    strategy: 'history',
   });
   assert.equal(result.pages, 2);
   assert.equal(result.scanned, 102);
@@ -417,6 +420,7 @@ test('bulk deletion handles stop requests and partial failures without deleting 
     api,
     channelId: '10',
     userId: 'me',
+    strategy: 'history',
     onProgress: event => {
       if (event.type === 'deleted' && event.message.id === '5') stop = true;
     },
@@ -448,6 +452,7 @@ test('bulk deletion handles stop requests and partial failures without deleting 
     },
     channelId: '10',
     userId: 'me',
+    strategy: 'history',
   });
   assert.equal(continued.stopped, false);
   assert.equal(continued.deleted, 1);
@@ -471,6 +476,7 @@ test('bulk deletion stops immediately on auth, permission and security failures'
       },
       channelId: '10',
       userId: 'me',
+      strategy: 'history',
     });
     assert.equal(result.stopped, true);
     assert.equal(result.stopReason.kind, kind);
@@ -513,6 +519,7 @@ test('scanning emits page progress even when pages contain no matching messages'
     },
     channelId: '10',
     userId: 'me',
+    strategy: 'history',
     onProgress: event => events.push({ type: event.type, pages: event.progress.pages, scanned: event.progress.scanned }),
   });
   assert.equal(result.scanned, 100);
@@ -539,6 +546,7 @@ test('bulk deletion applies delete and fetch pacing delays', async () => {
     },
     channelId: '10',
     userId: 'me',
+    strategy: 'history',
     delayMs: 500,
     jitterMs: 0,
     fetchDelayMs: 300,
@@ -553,10 +561,152 @@ test('bulk deletion stops if fetching messages fails', async () => {
     api: { request: async () => ({ ok: false, status: 401, kind: 'auth', error: 'Unauthorized' }) },
     channelId: '10',
     userId: 'me',
+    strategy: 'history',
   });
   assert.equal(result.stopped, true);
   assert.equal(result.stopReason.kind, 'auth');
   assert.equal(result.deleted, 0);
+});
+
+test('search strategy uses Discord search endpoint, flattens results and deletes only matching channel/author messages', async () => {
+  const requested = [];
+  const deletes = [];
+  const api = {
+    request: async (route, options = {}) => {
+      requested.push([route, options.method || 'GET']);
+      if (options.method === 'DELETE') {
+        deletes.push(route);
+        return { ok: true, status: 204, data: null };
+      }
+      return {
+        ok: true,
+        status: 200,
+        data: {
+          total_results: 3,
+          messages: [
+            [{ id: '50', channel_id: '10', author: { id: 'me' }, content: 'mine', timestamp: '2024-01-01T12:00:00Z' }],
+            [{ id: '49', channel_id: '10', author: { id: 'other' }, content: 'other', timestamp: '2024-01-01T12:00:00Z' }],
+            [{ id: '48', channel_id: '99', author: { id: 'me' }, content: 'wrong channel', timestamp: '2024-01-01T12:00:00Z' }],
+          ],
+        },
+      };
+    },
+  };
+  const result = await deleteOwnMessagesInChannel({
+    api,
+    channelId: '10',
+    guildId: '20',
+    userId: 'me',
+    filters: { content: 'mine' },
+    strategy: 'auto',
+  });
+  assert.equal(result.strategy, 'guild-search');
+  assert.equal(result.pages, 1);
+  assert.equal(result.scanned, 3);
+  assert.equal(result.ownFound, 1);
+  assert.equal(result.deleted, 1);
+  assert.equal(result.stopped, false);
+  assert.deepEqual(deletes, ['/channels/10/messages/50']);
+  const searchUrl = requested[0][0];
+  assert.match(searchUrl, /^\/guilds\/20\/messages\/search\?/);
+  const params = new URLSearchParams(searchUrl.split('?')[1]);
+  assert.equal(params.get('author_id'), 'me');
+  assert.equal(params.get('channel_id'), '10');
+  assert.equal(params.get('content'), 'mine');
+  assert.equal(params.get('limit'), '25');
+});
+
+test('search strategy pages with max_id and retries 202 with delay', async () => {
+  const searches = [];
+  const sleeps = [];
+  let searchCalls = 0;
+  const firstPage = Array.from({ length: 25 }, (_, index) => ({
+    id: String(1000 - index),
+    channel_id: '10',
+    author: { id: index === 0 ? 'me' : 'other' },
+    content: 'x',
+    timestamp: '2024-01-01T12:00:00Z',
+  }));
+  const api = {
+    request: async (route, options = {}) => {
+      if (options.method === 'DELETE') return { ok: true, status: 204, data: null };
+      searchCalls++;
+      searches.push(route);
+      if (searchCalls === 1) return { ok: true, status: 202, data: {} };
+      const params = new URLSearchParams(route.split('?')[1]);
+      if (params.get('max_id')) {
+        return { ok: true, status: 200, data: { messages: [[{ id: '900', channel_id: '10', author: { id: 'me' }, content: 'x', timestamp: '2024-01-01T12:00:00Z' }]] } };
+      }
+      return { ok: true, status: 200, data: { messages: firstPage.map(m => [m]) } };
+    },
+  };
+  const result = await deleteOwnMessagesInChannel({
+    api,
+    channelId: '10',
+    guildId: '20',
+    userId: 'me',
+    strategy: 'auto',
+    fetchDelayMs: 100,
+    sleepImpl: async ms => { sleeps.push(ms); },
+  });
+  assert.equal(result.strategy, 'guild-search');
+  assert.equal(result.pages, 2);
+  assert.equal(result.deleted, 2);
+  assert.equal(searchCalls, 3);
+  assert.deepEqual(sleeps, [2000, 100]);
+  const page2 = new URLSearchParams(searches[2].split('?')[1]);
+  assert.equal(page2.get('max_id'), '975');
+});
+
+test('search strategy falls back to history when search endpoint is unavailable', async () => {
+  const requested = [];
+  const events = [];
+  const api = {
+    request: async (route, options = {}) => {
+      requested.push([route, options.method || 'GET']);
+      if (route.includes('/messages/search')) {
+        return { ok: false, status: 404, kind: 'request', error: 'Unknown endpoint' };
+      }
+      if (options.method === 'DELETE') return { ok: true, status: 204, data: null };
+      return {
+        ok: true,
+        status: 200,
+        data: [{ id: '1', channel_id: '10', author: { id: 'me' }, content: 'mine', timestamp: '2024-01-01T12:00:00Z' }],
+      };
+    },
+  };
+  const result = await deleteOwnMessagesInChannel({
+    api,
+    channelId: '10',
+    userId: 'me',
+    strategy: 'auto',
+    onProgress: event => events.push(event.type),
+  });
+  assert.equal(result.strategy, 'history');
+  assert.equal(result.deleted, 1);
+  assert.ok(events.includes('fallback'));
+  assert.ok(requested.some(([route]) => route.includes('/channels/10/messages/search')));
+  assert.ok(requested.some(([route]) => route.includes('/channels/10/messages?limit=100')));
+});
+
+test('search strategy does not hide authentication failures behind fallback', async () => {
+  const requested = [];
+  const result = await deleteOwnMessagesInChannel({
+    api: {
+      request: async (route, options = {}) => {
+        requested.push([route, options.method || 'GET']);
+        return { ok: false, status: 401, kind: 'auth', error: 'Unauthorized' };
+      },
+    },
+    channelId: '10',
+    guildId: '20',
+    userId: 'me',
+    strategy: 'auto',
+  });
+  assert.equal(result.strategy, 'guild-search');
+  assert.equal(result.stopped, true);
+  assert.equal(result.stopReason.kind, 'auth');
+  assert.equal(requested.length, 1);
 });
 
 test('CSV parser handles BOM, quotes, escaped quotes, commas and newlines', () => {
