@@ -34,7 +34,7 @@
 // @description:ar     🗑 احذف رسائلك بشكل جماعي في أي قناة أو DM باستخدام Discord API v10 (حد معدل ذكي، إعادة المحاولة، فلاتر التاريخ/المحتوى). 👁 سجّل الرسائل المحذوفة في الوقت الفعلي. 👻 اكتشف Ghost Ping تلقائيًا مع إشعارات. 📦 صدّر تاريخ القناة بصيغة HTML/JSON/TXT. 🔑 كشف التوكن بنقرة واحدة + معلومات الحساب. لا تغادر أي بيانات متصفحك.
 
 // @namespace          https://github.com/realrandolph/Discord-Double-Plus-Good
-// @version            3.2.1
+// @version            3.2.2
 // @author             Engram
 // @license            MIT
 // @homepageURL        https://discord.com/invite/gGXJVSyF8W
@@ -55,7 +55,7 @@
 'use strict';
 
 // ─── CONSTANTS ───────────────────────────────────────────────────────────────
-const VERSION        = '3.2.1';
+const VERSION        = '3.2.2';
 const API            = 'https://discord.com/api/v10';
 const DISCORD_EPOCH  = 1420070400000n;
 const COMMUNITY      = 'https://discord.com/invite/gGXJVSyF8W';
@@ -1159,32 +1159,122 @@ async function runDelete(opts) {
 }
 
 // ─── FEATURE: DELETED MSG LOGGER / GHOST PINGS ───────────────────────────────
+function parseMessageElementId(id) {
+  const raw = String(id || '');
+  const digits = raw.match(/\d+/g) || [];
+  if (!digits.length) return { channelId: null, messageId: raw || null };
+  if (digits.length === 1) return { channelId: null, messageId: digits[0] };
+  return { channelId: digits[digits.length - 2], messageId: digits[digits.length - 1] };
+}
+
+function collectRemovedMessageElements(node) {
+  if (!node || node.nodeType !== 1) return [];
+  if (node.id?.startsWith('chat-messages-')) return [node];
+  if (typeof node.querySelectorAll !== 'function') return [];
+  return [...node.querySelectorAll('[id^="chat-messages-"]')];
+}
+
+function extractMentionInfo(msgEl) {
+  const mentionTexts = new Set();
+  const mentionIds = new Set();
+  if (!msgEl || typeof msgEl.querySelectorAll !== 'function') {
+    return { mentionTexts: [], mentionIds: [] };
+  }
+  let elements = [];
+  try {
+    elements = [...msgEl.querySelectorAll('[class*="mention"], [data-mention-id], [data-user-id]')];
+  } catch (_) {}
+  for (const el of elements) {
+    let text = '';
+    try { text = String(el.textContent || '').trim(); } catch (_) {}
+    if (text && /^@\S/.test(text)) mentionTexts.add(text);
+    for (const attr of ['data-mention-id', 'data-user-id']) {
+      try {
+        const value = el.getAttribute?.(attr);
+        if (value) mentionIds.add(String(value));
+      } catch (_) {}
+    }
+  }
+  return { mentionTexts: [...mentionTexts], mentionIds: [...mentionIds] };
+}
+
+function detectGhostPing({ content = '', mentionTexts = [], mentionIds = [], account = null } = {}) {
+  const text = String(content || '');
+  const username = account?.username ? String(account.username).toLowerCase() : '';
+  const userId = account?.id ? String(account.id) : '';
+
+  if (mentionTexts.some(value => /^@(everyone|here)\b/i.test(String(value).trim()))) return true;
+  if (/(?:^|\s)@(everyone|here)\b/i.test(text)) return true;
+  if (userId && mentionIds.map(String).includes(userId)) return true;
+  if (username && mentionTexts.some(value => String(value).trim().toLowerCase() === `@${username}`)) return true;
+  if (username) {
+    const escaped = username.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (new RegExp(`(?:^|\\s)@${escaped}(?=\\s|$|[.,!?])`, 'i').test(text)) return true;
+  }
+  return false;
+}
+
 function startLogger() {
+  const processed = new Map();
+  const markProcessed = key => {
+    const now = Date.now();
+    const last = processed.get(key);
+    if (last && now - last < 5000) return false;
+    processed.set(key, now);
+    if (processed.size > 500) {
+      for (const [entryKey, timestamp] of processed) {
+        if (now - timestamp > 30000) processed.delete(entryKey);
+      }
+    }
+    return true;
+  };
+
   const obs = new MutationObserver(muts => {
     for (const m of muts) {
       for (const node of m.removedNodes) {
-        if (node.nodeType !== 1) continue;
-        const msgEl = node.id?.startsWith('chat-messages-') ? node
-          : node.querySelector?.('[id^="chat-messages-"]');
-        if (!msgEl) continue;
+        for (const msgEl of collectRemovedMessageElements(node)) {
+          const contentEl = msgEl.querySelector('[id^="message-content-"]');
+          const authorEl = msgEl.querySelector('h3 span[class*="username"]')
+            || msgEl.querySelector('[class*="username"]');
+          const content = contentEl?.innerText?.trim() || contentEl?.textContent?.trim() || '';
+          const author = authorEl?.innerText?.trim() || authorEl?.textContent?.trim() || 'Unknown';
+          if (content.length < 1) continue;
 
-        const contentEl = msgEl.querySelector('[id^="message-content-"]');
-        const authorEl = msgEl.querySelector('h3 span[class*="username"]')
-          || msgEl.querySelector('[class*="username"]');
-        const content = contentEl?.innerText?.trim() || '';
-        const author = authorEl?.innerText?.trim() || 'Unknown';
-        if (content.length < 1) continue;
+          const parsed = parseMessageElementId(msgEl.id);
+          const channelId = parsed.channelId || getChannelId() || location.pathname.split('/').pop();
+          const messageId = parsed.messageId || msgEl.id;
+          const dedupeKey = `${channelId || ''}:${messageId}`;
+          if (!markProcessed(dedupeKey)) continue;
 
-        const entry = { id: msgEl.id, content, author, channel: location.pathname.split('/').pop(), time: Date.now() };
-        S.deletedLog.unshift(entry);
-        if (S.deletedLog.length > 500) S.deletedLog.pop();
-        renderLogList();
+          const mentionInfo = extractMentionInfo(msgEl);
+          const account = S.account || (C && C.account) || null;
+          const isGhostCandidate = detectGhostPing({
+            content,
+            mentionTexts: mentionInfo.mentionTexts,
+            mentionIds: mentionInfo.mentionIds,
+            account,
+          });
+          const elementId = msgEl.id;
 
-        if (/@(everyone|here|\w+)/.test(content)) {
-          S.ghostPings.unshift({ author, channel: entry.channel, content, time: entry.time });
-          if (S.ghostPings.length > 200) S.ghostPings.pop();
-          renderGhostList();
-          showToast(`👻 Ghost ping by ${author}`, content.slice(0, 80), '#7a2f2f');
+          // Wait briefly so DOM re-renders/edits (node re-added) and channel navigation
+          // (different current channel) are not mistaken for deleted messages.
+          setTimeout(() => {
+            const currentChannel = getChannelId() || location.pathname.split('/').pop();
+            if (channelId && currentChannel && String(channelId) !== String(currentChannel)) return;
+            if (elementId && document.getElementById(elementId)) return;
+
+            const entry = { id: elementId, content, author, channel: channelId, time: Date.now() };
+            S.deletedLog.unshift(entry);
+            if (S.deletedLog.length > 500) S.deletedLog.pop();
+            renderLogList();
+
+            if (isGhostCandidate) {
+              S.ghostPings.unshift({ author, channel: String(channelId || ''), content, time: entry.time });
+              if (S.ghostPings.length > 200) S.ghostPings.pop();
+              renderGhostList();
+              showToast(`👻 Ghost ping by ${author}`, content.slice(0, 80), '#7a2f2f');
+            }
+          }, 1200);
         }
       }
     }
@@ -2834,6 +2924,9 @@ if (typeof module !== 'undefined' && module.exports) {
     deleteOwnMessagesInChannel,
     requestSearchPage,
     flattenSearchMessages,
+    parseMessageElementId,
+    collectRemovedMessageElements,
+    detectGhostPing,
     matchesMessageFilters,
     snowflakeFromDate,
     increasePacingDelay,

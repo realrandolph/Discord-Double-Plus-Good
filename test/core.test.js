@@ -21,6 +21,9 @@ const {
   deleteOwnMessagesInChannel,
   requestSearchPage,
   flattenSearchMessages,
+  parseMessageElementId,
+  collectRemovedMessageElements,
+  detectGhostPing,
   matchesMessageFilters,
   increasePacingDelay,
   applyJitter,
@@ -890,6 +893,31 @@ test('non-critical edit failure logs a warning and still deletes, while already-
   assert.equal(result.failed, 0);
   assert.ok(events.includes('edit-failed'));
   assert.deepEqual(calls.map(c => c.method), ['GET', 'PATCH', 'DELETE', 'DELETE']);
+});
+
+test('ghost ping detection only targets current-user and everyone/here mentions', () => {
+  const account = { id: '42', username: 'alice' };
+  assert.equal(detectGhostPing({ content: 'hey @alice', account }), true);
+  assert.equal(detectGhostPing({ content: 'hey @alice!', account }), true);
+  assert.equal(detectGhostPing({ content: 'email me at foo@alice.com', account }), false);
+  assert.equal(detectGhostPing({ content: 'hey @alice2', account }), false);
+  assert.equal(detectGhostPing({ content: 'hey @bob', mentionTexts: ['@bob'], account }), false);
+  assert.equal(detectGhostPing({ content: 'hey @bob', mentionTexts: ['@bob'], mentionIds: ['42'], account }), true);
+  assert.equal(detectGhostPing({ content: '', mentionIds: ['42'], account }), true);
+  assert.equal(detectGhostPing({ content: '@everyone watch this', account }), true);
+  assert.equal(detectGhostPing({ content: 'text', mentionTexts: ['@here'], account }), true);
+  assert.equal(detectGhostPing({ content: 'hello @everyone', account: null }), true);
+  assert.equal(detectGhostPing({ content: 'hello @bob', mentionTexts: ['@bob'], account: null }), false);
+});
+
+test('message element IDs and removed-node collection work for logger/ghost tracking', () => {
+  assert.deepEqual(parseMessageElementId('chat-messages-111-222'), { channelId: '111', messageId: '222' });
+  assert.deepEqual(parseMessageElementId('chat-messages-222'), { channelId: null, messageId: '222' });
+  const single = { nodeType: 1, id: 'chat-messages-10-20' };
+  assert.deepEqual(collectRemovedMessageElements(single), [single]);
+  const child = { nodeType: 1, id: 'chat-messages-10-21' };
+  const container = { nodeType: 1, id: 'container', querySelectorAll: () => [child] };
+  assert.deepEqual(collectRemovedMessageElements(container), [child]);
 });
 
 test('CSV parser handles BOM, quotes, escaped quotes, commas and newlines', () => {
