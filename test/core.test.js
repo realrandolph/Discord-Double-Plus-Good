@@ -569,7 +569,7 @@ test('userscript metadata removes upstream update URLs and keeps attribution/lic
   assert.doesNotMatch(source, /@updateURL/);
   assert.doesNotMatch(source, /@downloadURL/);
   assert.match(source, /@license\s+MIT/);
-  assert.match(source, /2pixel/);
+  assert.match(source, /@author\s+Engram/);
   assert.match(source, /@grant\s+none/);
   assert.match(source, /Delete all my messages in this channel/);
   assert.doesNotMatch(source, /Verify bot/i);

@@ -3,7 +3,7 @@
 // @namespace          https://github.com/realrandolph/Discord-Double-Plus-Good
 // @version            2.1.0
 // @description        One-button deletion of all messages sent by the logged-in account in the current Discord channel, with reliable automatic in-memory token/account/channel capture, live progress, stop control and local data-package history import/export. No data leaves your browser.
-// @author             2pixel (original Discord Plus+ V1); modified by Discord Double Plus Good contributors
+// @author             Engram
 // @license            MIT
 // @match              https://discord.com/*
 // @match              https://discordapp.com/*
