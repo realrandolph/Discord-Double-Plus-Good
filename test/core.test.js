@@ -1025,6 +1025,11 @@ test('userscript metadata preserves full feature UI, rate controls, auto capture
   assert.match(source, /dp2-floating-tooltip/);
   assert.match(source, /dp2-input-wrap/);
   assert.match(source, /<label>Auth Token<\/label>/);
+  assert.match(source, /togIcon\.textContent = 'D\+\+G'/);
+  assert.match(source, /<div class="dp2-about-sub">v\$\{VERSION\} · by Engram<\/div>/);
+  assert.match(source, /⚠ Use at your own risk\.<br>\s*MIT License · Works with Tampermonkey & Violentmonkey/);
+  assert.doesNotMatch(source, /discord\.com\/invite\/gGXJVSyF8W/);
+  assert.doesNotMatch(source, /dp2-community-btn/);
   assert.doesNotMatch(source, /Token never leaves your browser/);
   assert.match(source, /expChIn\.value = autoCh/);
   assert.doesNotMatch(source, /Token must be set in the Delete tab first/);

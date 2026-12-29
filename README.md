@@ -35,7 +35,7 @@ step is required.
   local review and HTML/JSON/TXT export without network requests.
 - **About tab:** feature overview, license and attribution.
 - **Responsive chrome:** horizontally scrollable tabs (scrollbar plus mouse-wheel/trackpad support) and a single X close button in the header.
-- **Repositionable DDPG toggle:** matches the original script's initial
+- **Repositionable D++G toggle:** matches the original script's initial
   bottom-right position, translucent styling, and can be dragged anywhere
   (position is remembered locally). Panel remains draggable and supports
   minimize/close and Alt+D toggle.

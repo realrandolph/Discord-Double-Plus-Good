@@ -34,11 +34,9 @@
 // @description:ar     🗑 احذف رسائلك بشكل جماعي في أي قناة أو DM باستخدام Discord API v10 (حد معدل ذكي، إعادة المحاولة، فلاتر التاريخ/المحتوى). 👁 سجّل الرسائل المحذوفة في الوقت الفعلي. 👻 اكتشف Ghost Ping تلقائيًا مع إشعارات. 📦 صدّر تاريخ القناة بصيغة HTML/JSON/TXT. 🔑 كشف التوكن بنقرة واحدة + معلومات الحساب. لا تغادر أي بيانات متصفحك.
 
 // @namespace          https://github.com/realrandolph/Discord-Double-Plus-Good
-// @version            3.2.8
+// @version            3.2.9
 // @author             Engram
 // @license            MIT
-// @homepageURL        https://discord.com/invite/gGXJVSyF8W
-// @supportURL         https://discord.com/invite/gGXJVSyF8W
 
 // @match              https://discord.com/*
 // @match              https://discordapp.com/*
@@ -55,10 +53,9 @@
 'use strict';
 
 // ─── CONSTANTS ───────────────────────────────────────────────────────────────
-const VERSION        = '3.2.8';
+const VERSION        = '3.2.9';
 const API            = 'https://discord.com/api/v10';
 const DISCORD_EPOCH  = 1420070400000n;
-const COMMUNITY      = 'https://discord.com/invite/gGXJVSyF8W';
 const MAX_RETRIES    = 5;
 const PANEL_ID       = 'dp2_panel';
 const TOGGLE_ID      = 'dp2_toggle';
@@ -2084,16 +2081,6 @@ addStyle(`
   color:rgba(215,208,194,.55); padding:3px 0; line-height:1.45;
 }
 .dp2-feat-list li::before { content:'→ '; color:#7a2a2a; font-weight:900; }
-.dp2-community-btn {
-  display:inline-flex; align-items:center; justify-content:center; gap:8px;
-  width:100%; padding:11px 16px; border-radius:12px;
-  background:linear-gradient(135deg, #7a2a2a, #1c1111);
-  color:#efe7d8; font-size:13px; font-weight:900;
-  text-decoration:none; cursor:pointer;
-  box-shadow:0 4px 16px rgba(122,42,42,.35);
-  transition:filter .15s, transform .15s;
-}
-.dp2-community-btn:hover { filter:brightness(1.1); transform:translateY(-1px); }
 .dp2-foot {
   padding:9px 14px;
   background:rgba(0,0,0,.15);
@@ -2132,10 +2119,10 @@ addStyle(`
 function buildPanel() {
   const tog = document.createElement('div');
   tog.id = TOGGLE_ID;
-  tog.title = 'DDPG — drag to reposition';
+  tog.title = 'D++G — drag to reposition';
   const togIcon = document.createElement('span');
   togIcon.className = 'dp2-tog-icon';
-  togIcon.textContent = 'DDPG';
+  togIcon.textContent = 'D++G';
   tog.appendChild(togIcon);
   document.body.appendChild(tog);
 
@@ -2387,24 +2374,17 @@ function buildPanel() {
       <div class="dp2-pane" id="dp2-pane-about">
         <div class="dp2-about">
           <div class="dp2-about-logo">🛠️</div>
-          <div class="dp2-about-title">Discord Plus+ V1</div>
-          <div class="dp2-about-sub">v${VERSION} · The all-in-one Discord web toolkit</div>
+          <div class="dp2-about-title">DISCORD++GOOD</div>
+          <div class="dp2-about-sub">v${VERSION} · by Engram</div>
           <ul class="dp2-feat-list">
-            <li>Bulk Message Deleter — Discord API v10, smart rate-limit & retry</li>
-            <li>Deleted Message Logger — real-time DOM capture, 500 msg buffer</li>
-            <li>Ghost Ping Detector — auto-alert with toast notification</li>
-            <li>Message Exporter — HTML / JSON / TXT download</li>
-            <li>Automatic session capture — works in Firefox without DevTools</li>
-            <li>Local data package import/export — HTML / JSON / TXT</li>
-            <li>Draggable panel — tabbed UI, glassmorphism design</li>
-            <li>Alt+D shortcut — toggle panel anytime</li>
-            <li>100% local — zero external requests</li>
+            <li>Bulk delete — filters, search fallback, pacing</li>
+            <li>Deleted-message logger, ghost pings, exports</li>
+            <li>Automatic session capture — no DevTools needed</li>
+            <li>Local data-package import/export</li>
+            <li>Draggable panel · Alt+D toggle · 100% local</li>
           </ul>
-          <a class="dp2-community-btn" href="${COMMUNITY}" target="_blank" rel="noopener">
-            💬 Join Community · discord.com/invite/gGXJVSyF8W
-          </a>
-          <div style="font-size:10px;color:rgba(215,208,194,.2);margin-top:10px;font-weight:700">
-            ⚠ Self-bot actions may violate Discord TOS. Use at your own risk.<br>
+          <div style="font-size:10px;color:rgba(215,208,194,.3);margin-top:10px;font-weight:700">
+            ⚠ Use at your own risk.<br>
             MIT License · Works with Tampermonkey & Violentmonkey
           </div>
         </div>
@@ -2608,7 +2588,7 @@ function wire(panel, tog) {
   hdr.addEventListener('pointerup', () => { drag = false; panel.classList.remove('dp2-dragging'); });
   hdr.addEventListener('pointercancel', () => { drag = false; panel.classList.remove('dp2-dragging'); });
 
-  // Repositionable floating DDPG toggle (restores legacy initial bottom/right position)
+  // Repositionable floating D++G toggle (restores legacy initial bottom/right position)
   const TOGGLE_POS_KEY = 'ddpg_toggle_pos_v1';
   let togDrag = false, togMoved = false, togOx = 0, togOy = 0, togStartX = 0, togStartY = 0;
   try {
