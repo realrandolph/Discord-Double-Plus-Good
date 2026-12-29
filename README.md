@@ -1,25 +1,30 @@
 # Discord Double Plus Good
 
-A fork of Discord Plus+ V1 focused on reliable personal-account message
-cleanup and automatic session capture.
+A fork of Discord Plus+ V1 with the complete tabbed toolkit restored and
+reliable automatic session capture.
 
-- **One-button bulk deletion:** clicking **Delete all my messages in this
-  channel** scans the entire current channel/DM and deletes every message
-  authored by the currently logged-in account. Deletion uses the captured
-  current session token, shows live progress, supports stopping cleanly, obeys
-  Discord rate limits, stops on authentication/permission/security failures,
-  and never deletes messages from other authors.
-- **Automatic session capture:** when the plugin interface opens, it captures
-  the session token and available account/channel/server context in memory
-  from page context (localStorage, webpack module store, fetch/XHR/gateway
-  hooks) and completes missing account lookup automatically. It works in
-  Firefox without needing DevTools open.
-- **Local data package import/export:** import messages JSON/CSV files from
-  Discord's official data package in the browser, review/filter them locally,
-  and export HTML/JSON/TXT without making network requests.
-- **Privacy:** credentials stay in memory, are not logged or persisted, and are
-  cleared when the panel closes (unless deletion is running). Requests omit
-  browser cookies.
+## Features
+
+- **Delete tab:** one-click bulk deletion of the current channel's messages
+  authored by the logged-in account (or a specified author ID), with date,
+  content, link, file, NSFW and pinned filters. Includes **Delete delay** and
+  **Fetch delay** sliders for request pacing, rate-limit handling, explicit
+  success/failure logging, Scanned/Deleted/Failed counters and Stop control.
+- **Logger tab:** captures messages removed from the Discord DOM in real time
+  (500-message buffer) with JSON export.
+- **Ghost tab:** detects deleted messages containing @mentions and shows toast
+  alerts with a tracked list.
+- **Export tab:** exports channel history to HTML, JSON or TXT with configurable
+  message limit.
+- **Token tab:** automatic session token capture when the interface opens
+  (works in Firefox without DevTools), account info, Detect, Copy and Clear.
+- **Local tab:** imports Discord's official data package JSON/CSV files for
+  local review and HTML/JSON/TXT export without network requests.
+- **About tab:** feature overview, license and attribution.
+- **Repositionable DDPG toggle:** matches the original script's initial
+  bottom-right position, translucent styling, and can be dragged anywhere
+  (position is remembered locally). Panel remains draggable and supports
+  minimize/close and Alt+D toggle.
 - Removed upstream automatic-update URLs so this fork does not overwrite itself
   with the original script.
 
@@ -30,9 +35,10 @@ npm test
 ```
 
 Mocked tests cover token capture success/failure, account lookup, API
-error/rate-limit handling, paginated bulk deletion of only the current
-account's messages, stop/cancellation and critical failure behavior, CSV/JSON
-data package import and local export escaping.
+error/rate-limit handling, paginated bulk deletion of only the target account's
+messages, message filters, request pacing delays, stop/cancellation and critical
+failure behavior, CSV/JSON data package import, export escaping and UI feature
+presence.
 
 ## Attribution and license
 
