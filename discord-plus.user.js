@@ -768,6 +768,7 @@ async function runDelete(opts) {
           S.delCount = p.deleted;
           S.failCount = p.failed;
           uiSync();
+          setStatus('running', `page ${p.pages} · scanned ${p.scanned} · deleted ${p.deleted}`);
         }
         if (event.type === 'page') {
           appendLog(`Page ${p.pages}: scanned ${p.scanned} total, ${p.ownFound} matching, ${p.deleted} deleted`, 'info');
@@ -1163,13 +1164,13 @@ function appendLog(msg, type = 'info') {
   });
 }
 
-function setStatus(state) {
+function setStatus(state, detail = '') {
   const dot = document.getElementById('dp2-sdot');
   const lbl = document.getElementById('dp2-status-lbl');
   const bar = document.getElementById('dp2-bar');
   if (dot) dot.className = 'dp2-status-dot' + (state ? ' ' + state : '');
   if (lbl) {
-    const labels = { running: 'Running…', done: 'Done ✓', '': 'Idle' };
+    const labels = { running: detail ? `Running… ${detail}` : 'Running…', done: 'Done ✓', '': 'Idle' };
     lbl.innerHTML = `<span class="dp2-status-dot${state ? ' ' + state : ''}" id="dp2-sdot"></span>${labels[state] || 'Idle'}`;
   }
   if (bar) {
