@@ -1022,6 +1022,8 @@ test('userscript metadata preserves full feature UI, rate controls, auto capture
   assert.match(source, /id="dp2-exp-token-status"/);
   assert.match(source, /updateExportTokenHint/);
   assert.match(source, /dataset\.tooltip/);
+  assert.match(source, /dp2-floating-tooltip/);
+  assert.match(source, /dp2-input-wrap/);
   assert.match(source, /expChIn\.value = autoCh/);
   assert.doesNotMatch(source, /Token must be set in the Delete tab first/);
   assert.doesNotMatch(source, /Session token captured automatically — ready to export/);

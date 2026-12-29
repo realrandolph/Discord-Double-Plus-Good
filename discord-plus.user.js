@@ -34,7 +34,7 @@
 // @description:ar     🗑 احذف رسائلك بشكل جماعي في أي قناة أو DM باستخدام Discord API v10 (حد معدل ذكي، إعادة المحاولة، فلاتر التاريخ/المحتوى). 👁 سجّل الرسائل المحذوفة في الوقت الفعلي. 👻 اكتشف Ghost Ping تلقائيًا مع إشعارات. 📦 صدّر تاريخ القناة بصيغة HTML/JSON/TXT. 🔑 كشف التوكن بنقرة واحدة + معلومات الحساب. لا تغادر أي بيانات متصفحك.
 
 // @namespace          https://github.com/realrandolph/Discord-Double-Plus-Good
-// @version            3.2.6
+// @version            3.2.7
 // @author             Engram
 // @license            MIT
 // @homepageURL        https://discord.com/invite/gGXJVSyF8W
@@ -55,7 +55,7 @@
 'use strict';
 
 // ─── CONSTANTS ───────────────────────────────────────────────────────────────
-const VERSION        = '3.2.6';
+const VERSION        = '3.2.7';
 const API            = 'https://discord.com/api/v10';
 const DISCORD_EPOCH  = 1420070400000n;
 const COMMUNITY      = 'https://discord.com/invite/gGXJVSyF8W';
@@ -2008,26 +2008,26 @@ addStyle(`
   font-size:10.5px; font-weight:700;
   color:rgba(184,148,68,.75); line-height:1.5;
 }
-.dp2-export-hdr { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.dp2-input-wrap { position:relative; }
+.dp2-input-wrap .dp2-input { padding-right:88px; }
+.dp2-input-wrap .dp2-inline-btn { top:50%; transform:translateY(-50%); }
 .dp2-export-token-status {
-  position:relative; display:inline-flex; align-items:center; justify-content:center;
-  width:24px; height:24px; border-radius:6px; cursor:default;
-  border:1px solid transparent; flex:0 0 auto;
+  position:absolute; right:52px; top:50%; transform:translateY(-50%);
+  display:inline-flex; align-items:center; justify-content:center;
+  width:22px; height:22px; border-radius:5px; cursor:default;
+  border:1px solid transparent; z-index:2;
 }
 .dp2-export-token-status.ok { color:#7d9b6f; border-color:rgba(125,155,111,.38); background:rgba(125,155,111,.10); }
 .dp2-export-token-status.missing { color:#d18b3f; border-color:rgba(209,139,63,.42); background:rgba(209,139,63,.10); }
 .dp2-token-icon { display:flex; align-items:center; justify-content:center; line-height:0; }
-.dp2-export-token-status[data-tooltip]:hover::after,
-.dp2-export-token-status[data-tooltip]:focus-visible::after {
-  content:attr(data-tooltip);
-  position:absolute; right:0; top:calc(100% + 8px); bottom:auto;
-  width:max-content; max-width:230px;
+.dp2-floating-tooltip {
+  position:fixed; z-index:2147483002; display:none; pointer-events:none;
+  max-width:min(230px, calc(100vw - 16px));
   background:#111214; color:#d7d0c2;
   border:1px solid rgba(215,208,194,.18); border-radius:6px;
-  padding:6px 8px; font-size:10.5px; font-weight:700; line-height:1.4;
-  white-space:normal; text-align:left;
+  padding:6px 8px; font:700 10px/1.4 'Nunito', system-ui, sans-serif;
+  white-space:normal; overflow-wrap:anywhere; text-align:left;
   box-shadow:0 8px 24px rgba(0,0,0,.45);
-  z-index:10; pointer-events:none;
 }
 
 /* ── Message lists ────────────────────────────────────────── */
@@ -2289,16 +2289,16 @@ function buildPanel() {
       <!-- ═══ EXPORT ═══ -->
       <div class="dp2-pane" id="dp2-pane-export">
         <div class="dp2-card">
-          <div class="dp2-lbl dp2-export-hdr">
-            <span>Export Channel Messages</span>
-            <div class="dp2-export-token-status missing" id="dp2-exp-token-status" role="status" aria-live="polite" tabindex="0">
-              <span class="dp2-token-icon" id="dp2-exp-token-icon" aria-hidden="true"></span>
-            </div>
-          </div>
+          <div class="dp2-lbl">Export Channel Messages</div>
           <div class="dp2-field" style="margin-bottom:8px">
             <label>Channel ID</label>
-            <input class="dp2-input" id="dp2-exp-ch" placeholder="channel to export">
-            <button class="dp2-inline-btn" id="dp2-exp-auto">AUTO</button>
+            <div class="dp2-input-wrap">
+              <input class="dp2-input" id="dp2-exp-ch" placeholder="channel to export">
+              <div class="dp2-export-token-status missing" id="dp2-exp-token-status" role="status" aria-live="polite" tabindex="0">
+                <span class="dp2-token-icon" id="dp2-exp-token-icon" aria-hidden="true"></span>
+              </div>
+              <button class="dp2-inline-btn" id="dp2-exp-auto">AUTO</button>
+            </div>
           </div>
           <div class="dp2-row" style="margin-bottom:8px">
             <div class="dp2-field">
@@ -2471,6 +2471,35 @@ async function loadAccountInfo({ silent = false } = {}) {
   return accountLookupPromise;
 }
 
+function showFloatingTooltip(anchor) {
+  const text = anchor?.dataset?.tooltip;
+  if (!text) return;
+  let tip = document.getElementById('ddpg_floating_tooltip');
+  if (!tip) {
+    tip = document.createElement('div');
+    tip.id = 'ddpg_floating_tooltip';
+    tip.className = 'dp2-floating-tooltip';
+    document.body.appendChild(tip);
+  }
+  tip.textContent = text;
+  tip.style.display = 'block';
+  const rect = anchor.getBoundingClientRect();
+  const tipRect = tip.getBoundingClientRect();
+  const margin = 8;
+  let left = rect.right - tipRect.width;
+  if (left < margin) left = margin;
+  if (left + tipRect.width > innerWidth - margin) left = innerWidth - margin - tipRect.width;
+  let top = rect.bottom + 8;
+  if (top + tipRect.height > innerHeight - margin) top = Math.max(margin, rect.top - tipRect.height - 8);
+  tip.style.left = `${Math.max(margin, left)}px`;
+  tip.style.top = `${Math.max(margin, top)}px`;
+}
+
+function hideFloatingTooltip() {
+  const tip = document.getElementById('ddpg_floating_tooltip');
+  if (tip) tip.style.display = 'none';
+}
+
 function updateExportTokenHint() {
   const el = document.getElementById('dp2-exp-token-status');
   const icon = document.getElementById('dp2-exp-token-icon');
@@ -2639,6 +2668,7 @@ function wire(panel, tog) {
     panel.classList.toggle('dp2-show', vis);
     tog.classList.toggle('dp2-active', vis);
     if (vis) autoCaptureOnOpen();
+    else hideFloatingTooltip();
   };
   tog.addEventListener('click', () => {
     if (togMoved) { togMoved = false; return; }
@@ -2934,6 +2964,15 @@ function wire(panel, tog) {
   }
 
   updateExportTokenHint();
+
+  const exportTokenStatus = panel.querySelector('#dp2-exp-token-status');
+  if (exportTokenStatus) {
+    exportTokenStatus.addEventListener('mouseenter', () => showFloatingTooltip(exportTokenStatus));
+    exportTokenStatus.addEventListener('mouseleave', hideFloatingTooltip);
+    exportTokenStatus.addEventListener('focus', () => showFloatingTooltip(exportTokenStatus));
+    exportTokenStatus.addEventListener('blur', hideFloatingTooltip);
+  }
+  window.addEventListener('resize', hideFloatingTooltip);
 
   // Auto-detect on load
   setTimeout(() => {
