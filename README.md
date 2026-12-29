@@ -1,29 +1,25 @@
 # Discord Double Plus Good
 
-A fork of Discord Plus+ V1 focused on safe, supported workflows. The original
-bulk-delete automation for personal accounts has been removed. The userscript
-now provides:
+A fork of Discord Plus+ V1 focused on reliable personal-account message
+cleanup and automatic session capture.
 
-- **Authorized server moderation (bot):** verify a runtime-supplied Discord
-  application bot token, check server/channel permissions using documented
-  endpoints, preview the latest 100 messages with optional filters, and delete
-  only explicitly selected messages after review and confirmation. Stops on
-  authentication, permission, security or other request failures and obeys
-  Discord rate limits. Bot tokens stay in memory, are never embedded in the
-  script, and requests omit browser cookies.
-- **Personal cleanup (manual):** no personal-account automated deletion and no
-  personal-token API requests. Clear guidance directs users to delete messages
-  manually in Discord, optionally after reviewing a local data-package import.
+- **One-button bulk deletion:** clicking **Delete all my messages in this
+  channel** scans the entire current channel/DM and deletes every message
+  authored by the currently logged-in account. Deletion uses the captured
+  current session token, shows live progress, supports stopping cleanly, obeys
+  Discord rate limits, stops on authentication/permission/security failures,
+  and never deletes messages from other authors.
+- **Automatic session capture:** when the plugin interface opens, it captures
+  the session token and available account/channel/server context in memory
+  from page context (localStorage, webpack module store, fetch/XHR/gateway
+  hooks) and completes missing account lookup automatically. It works in
+  Firefox without needing DevTools open.
 - **Local data package import/export:** import messages JSON/CSV files from
   Discord's official data package in the browser, review/filter them locally,
-  and export HTML/JSON/TXT without requesting credentials or making network
-  requests.
-- **Automatic session capture:** when the plugin interface opens, it captures
-  the current Discord session token plus available account/channel/server
-  context in memory from page context (localStorage, webpack module store,
-  fetch/XHR/gateway hooks). It works in Firefox without needing DevTools open.
-  Captured credentials are not used for automated personal-account requests,
-  logged, persisted or sent anywhere.
+  and export HTML/JSON/TXT without making network requests.
+- **Privacy:** credentials stay in memory, are not logged or persisted, and are
+  cleared when the panel closes (unless deletion is running). Requests omit
+  browser cookies.
 - Removed upstream automatic-update URLs so this fork does not overwrite itself
   with the original script.
 
@@ -33,9 +29,10 @@ now provides:
 npm test
 ```
 
-Mocked tests cover token capture success/failure, permission checks, API
-error/rate-limit handling, deletion cancellation/stop behavior, CSV/JSON data
-package import and local export escaping.
+Mocked tests cover token capture success/failure, account lookup, API
+error/rate-limit handling, paginated bulk deletion of only the current
+account's messages, stop/cancellation and critical failure behavior, CSV/JSON
+data package import and local export escaping.
 
 ## Attribution and license
 

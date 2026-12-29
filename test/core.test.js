@@ -7,8 +7,6 @@ const path = require('node:path');
 const core = require('../discord-plus.user.js');
 
 const {
-  PERM,
-  REQUIRED_MOD_PERMS,
   parseTokenValue,
   extractTokenFromStorage,
   extractAuthorizationToken,
@@ -19,12 +17,8 @@ const {
   installCaptureHooks,
   captureSession,
   DiscordApi,
-  computeChannelPermissions,
-  verifyModerationAccess,
-  parseFilterDate,
-  applyMessageFilters,
-  loadModerationPreview,
-  deleteSelectedMessages,
+  fetchCurrentUser,
+  deleteOwnMessagesInChannel,
   parseCsv,
   importPackageTexts,
   formatExport,
@@ -82,7 +76,7 @@ test('location context detects guild channels, DMs and other routes', () => {
   );
 });
 
-test('session store keeps captured data in memory and notifies listeners', () => {
+test('session store keeps captured data in memory and can suppress recapture', () => {
   const store = createSessionStore();
   let updates = 0;
   const unsubscribe = store.subscribe(() => { updates++; });
@@ -182,50 +176,16 @@ test('capture hooks learn tokens from fetch, XHR and WebSocket traffic', async (
   assert.equal(store.snapshot().tokenSource, 'websocket');
   assert.ok(sent);
 
-  // Missing capture fails explicitly until traffic exposes a token.
   store.clearToken();
   const emptyStore = createSessionStore();
   const noTokenWin = { location: { pathname: '/channels/@me' }, localStorage: { getItem: () => null } };
   assert.equal(captureSession(noTokenWin, null, emptyStore, { scanWebpackCache: false }).token, null);
 });
 
-test('channel permission calculation handles owner, administrator, roles and overwrites', () => {
-  const guild = { id: '10', owner_id: 'owner' };
-  const roles = [
-    { id: '10', permissions: String(PERM.VIEW_CHANNEL | PERM.READ_MESSAGE_HISTORY) },
-    { id: '20', permissions: String(PERM.MANAGE_MESSAGES) },
-    { id: '30', permissions: String(PERM.ADMINISTRATOR) },
-  ];
-  const channel = { id: '50', permission_overwrites: [] };
-  const member = { user: { id: '5' }, roles: ['20'] };
-
-  assert.equal(computeChannelPermissions({ guild, member: { user: { id: 'owner' }, roles: [] }, roles, channel, userId: 'owner' }), (1n << 53n) - 1n);
-  assert.ok((computeChannelPermissions({ guild, member: { user: { id: '3' }, roles: ['30'] }, roles, channel, userId: '3' }) & REQUIRED_MOD_PERMS) === REQUIRED_MOD_PERMS);
-  assert.ok((computeChannelPermissions({ guild, member, roles, channel, userId: '5' }) & REQUIRED_MOD_PERMS) === REQUIRED_MOD_PERMS);
-
-  const overwriteChannel = {
-    id: '50',
-    permission_overwrites: [
-      { id: '5', type: 1, allow: '0', deny: String(PERM.MANAGE_MESSAGES) },
-    ],
-  };
-  const perms = computeChannelPermissions({ guild, member, roles, channel: overwriteChannel, userId: '5' });
-  assert.equal(perms & PERM.MANAGE_MESSAGES, 0n);
-
-  const roleOverwriteChannel = {
-    id: '50',
-    permission_overwrites: [
-      { id: '10', type: 0, allow: '0', deny: String(PERM.MANAGE_MESSAGES) },
-      { id: '20', type: 0, allow: String(PERM.MANAGE_MESSAGES), deny: '0' },
-    ],
-  };
-  assert.ok((computeChannelPermissions({ guild, member, roles, channel: roleOverwriteChannel, userId: '5' }) & PERM.MANAGE_MESSAGES) !== 0n);
-});
-
-test('API client reports success and failure explicitly without retrying auth errors', async () => {
+test('API client reports explicit failures, uses raw user-token auth and omits cookies', async () => {
   let calls = 0;
   const api = new DiscordApi({
-    token: 'bot-token',
+    token: 'user-token',
     fetchImpl: async () => {
       calls++;
       return fakeResponse(401, { message: '401: Unauthorized' });
@@ -237,58 +197,49 @@ test('API client reports success and failure explicitly without retrying auth er
   assert.equal(calls, 1);
 
   const permissionApi = new DiscordApi({
-    token: 'bot-token',
+    token: 'user-token',
     fetchImpl: async () => fakeResponse(403, { message: 'Missing Permissions' }),
   });
-  const permissionResult = await permissionApi.request('/channels/1');
-  assert.equal(permissionResult.kind, 'permission');
+  assert.equal((await permissionApi.request('/channels/1')).kind, 'permission');
 
   const securityApi = new DiscordApi({
-    token: 'bot-token',
+    token: 'user-token',
     fetchImpl: async () => fakeResponse(400, { captcha_key: ['captcha'], message: 'Captcha required' }),
   });
   assert.equal((await securityApi.request('/channels/1')).kind, 'security');
 
   const serverApi = new DiscordApi({
-    token: 'bot-token',
+    token: 'user-token',
     fetchImpl: async () => fakeResponse(500, { message: 'Internal error' }),
   });
-  const serverResult = await serverApi.request('/channels/1');
-  assert.equal(serverResult.ok, false);
-  assert.equal(serverResult.kind, 'server');
+  assert.equal((await serverApi.request('/channels/1')).kind, 'server');
 
   const networkApi = new DiscordApi({
-    token: 'bot-token',
+    token: 'user-token',
     fetchImpl: async () => { throw new Error('offline'); },
   });
-  const networkResult = await networkApi.request('/channels/1');
-  assert.equal(networkResult.ok, false);
-  assert.equal(networkResult.kind, 'network');
-});
+  assert.equal((await networkApi.request('/channels/1')).kind, 'network');
 
-test('API client sends bot credentials with omitted cookies and parses JSON', async () => {
   let seen = null;
-  const api = new DiscordApi({
-    token: 'bot-secret',
+  const okApi = new DiscordApi({
+    token: 'user-secret',
     fetchImpl: async (url, init) => {
       seen = { url, init };
       return fakeResponse(200, { id: '1' });
     },
   });
-  const result = await api.request('/channels/1/messages/2', { method: 'DELETE' });
-  assert.equal(result.ok, true);
-  assert.equal(result.data.id, '1');
+  const okResult = await okApi.request('/channels/1/messages/2', { method: 'DELETE' });
+  assert.equal(okResult.ok, true);
   assert.equal(seen.url, 'https://discord.com/api/v10/channels/1/messages/2');
-  assert.equal(seen.init.method, 'DELETE');
-  assert.equal(seen.init.headers.Authorization, 'Bot bot-secret');
+  assert.equal(seen.init.headers.Authorization, 'user-secret');
   assert.equal(seen.init.credentials, 'omit');
 });
 
-test('API client obeys rate limits and stops after retry exhaustion', async () => {
+test('API client obeys rate limits, header fallbacks and pre-emptive cooldowns', async () => {
   const sleeps = [];
   let calls = 0;
   const api = new DiscordApi({
-    token: 'bot-token',
+    token: 'user-token',
     sleepImpl: async ms => { sleeps.push(ms); },
     fetchImpl: async () => {
       calls++;
@@ -296,15 +247,14 @@ test('API client obeys rate limits and stops after retry exhaustion', async () =
       return fakeResponse(200, { ok: true });
     },
   });
-  const result = await api.request('/channels/1/messages');
-  assert.equal(result.ok, true);
+  assert.equal((await api.request('/channels/1/messages')).ok, true);
   assert.equal(calls, 2);
   assert.deepEqual(sleeps, [250]);
 
   const exhaustedSleeps = [];
   let exhaustedCalls = 0;
   const exhaustedApi = new DiscordApi({
-    token: 'bot-token',
+    token: 'user-token',
     max429Retries: 2,
     sleepImpl: async ms => { exhaustedSleeps.push(ms); },
     fetchImpl: async () => {
@@ -318,11 +268,10 @@ test('API client obeys rate limits and stops after retry exhaustion', async () =
   assert.equal(exhaustedCalls, 3);
   assert.deepEqual(exhaustedSleeps, [100, 100]);
 
-  // Fallback to Retry-After header when the body has no retry_after.
   const headerSleeps = [];
   let headerCalls = 0;
   const headerApi = new DiscordApi({
-    token: 'bot-token',
+    token: 'user-token',
     sleepImpl: async ms => { headerSleeps.push(ms); },
     fetchImpl: async () => {
       headerCalls++;
@@ -333,11 +282,10 @@ test('API client obeys rate limits and stops after retry exhaustion', async () =
   assert.equal((await headerApi.request('/channels/1/messages')).ok, true);
   assert.deepEqual(headerSleeps, [200]);
 
-  // Pre-emptive wait when a successful response says the bucket is exhausted.
   const cooldownSleeps = [];
   let cooldownCalls = 0;
   const cooldownApi = new DiscordApi({
-    token: 'bot-token',
+    token: 'user-token',
     sleepImpl: async ms => { cooldownSleeps.push(ms); },
     fetchImpl: async () => {
       cooldownCalls++;
@@ -355,7 +303,7 @@ test('API client obeys rate limits and stops after retry exhaustion', async () =
 
 test('API client treats response body read failures as failures', async () => {
   const api = new DiscordApi({
-    token: 'bot-token',
+    token: 'user-token',
     fetchImpl: async () => ({
       status: 204,
       headers: { get: () => null },
@@ -367,182 +315,179 @@ test('API client treats response body read failures as failures', async () => {
   assert.equal(result.kind, 'request');
 });
 
-test('moderation verification requires bot identity, channel scope and permissions', async () => {
-  const guild = { id: '10', name: 'Test Guild', owner_id: 'owner' };
-  const channel = { id: '20', guild_id: '10', name: 'general', type: 0, permission_overwrites: [] };
-  const member = { user: { id: '5' }, roles: ['30'] };
-  const roles = [
-    { id: '10', permissions: String(PERM.VIEW_CHANNEL | PERM.READ_MESSAGE_HISTORY | PERM.MANAGE_MESSAGES) },
-    { id: '30', permissions: '0' },
-  ];
-  const routes = {
-    '/users/@me': { ok: true, data: { id: '5', username: 'helper-bot', bot: true } },
-    '/channels/20': { ok: true, data: channel },
-    '/guilds/10': { ok: true, data: guild },
-    '/guilds/10/members/5': { ok: true, data: member },
-    '/guilds/10/roles': { ok: true, data: roles },
-  };
-  const api = { request: async route => routes[route] || { ok: false, status: 404, kind: 'request', error: 'not found' } };
-
-  const success = await verifyModerationAccess({ api, channelId: '20', expectedGuildId: '10' });
-  assert.equal(success.ok, true);
-  assert.equal(success.bot.id, '5');
-  assert.equal(success.guild.id, '10');
-
-  const notBot = await verifyModerationAccess({
-    api: { request: async () => ({ ok: true, data: { id: '5', username: 'human', bot: false } }) },
-    channelId: '20',
-  });
-  assert.equal(notBot.ok, false);
-  assert.equal(notBot.kind, 'auth');
-
-  const dmChannel = await verifyModerationAccess({
-    api: { request: async route => route === '/users/@me' ? routes[route] : { ok: true, data: { id: '20', type: 1 } } },
-    channelId: '20',
-  });
-  assert.equal(dmChannel.ok, false);
-  assert.equal(dmChannel.kind, 'scope');
-
-  const wrongGuild = await verifyModerationAccess({ api, channelId: '20', expectedGuildId: '999' });
-  assert.equal(wrongGuild.ok, false);
-  assert.equal(wrongGuild.kind, 'scope');
-
-  const missingRoleRoutes = {
-    ...routes,
-    '/guilds/10/roles': { ok: true, data: [{ id: '10', permissions: String(PERM.VIEW_CHANNEL) }] },
-  };
-  const missingPerm = await verifyModerationAccess({
-    api: { request: async route => missingRoleRoutes[route] || { ok: false, status: 404, kind: 'request', error: 'not found' } },
-    channelId: '20',
-  });
-  assert.equal(missingPerm.ok, false);
-  assert.equal(missingPerm.kind, 'permission');
-  assert.match(missingPerm.error, /Manage Messages/);
-
-  const authFailure = await verifyModerationAccess({
-    api: { request: async () => ({ ok: false, status: 401, kind: 'auth', error: 'Unauthorized' }) },
-    channelId: '20',
-  });
-  assert.equal(authFailure.ok, false);
-  assert.equal(authFailure.kind, 'auth');
-});
-
-test('message filters apply content, author and date bounds without broadening scope', () => {
-  const messages = [
-    { id: '1', content: 'Hello World', timestamp: '2024-01-01T12:00:00.000Z', author: { id: '7' } },
-    { id: '2', content: 'Other message', timestamp: '2024-01-03T12:00:00.000Z', author: { id: '8' } },
-  ];
-  assert.equal(parseFilterDate('2024-01-01', false), new Date(2024, 0, 1, 0, 0, 0, 0).getTime());
-  assert.equal(parseFilterDate('2024-01-01', true), new Date(2024, 0, 1, 23, 59, 59, 999).getTime());
-  assert.ok(Number.isNaN(parseFilterDate('', false)));
-
-  assert.deepEqual(applyMessageFilters(messages, { content: 'hello' }).map(m => m.id), ['1']);
-  assert.deepEqual(applyMessageFilters(messages, { authorId: '8' }).map(m => m.id), ['2']);
-  assert.deepEqual(applyMessageFilters(messages, { authorId: '   ' }).map(m => m.id), ['1', '2']);
-  assert.deepEqual(applyMessageFilters(messages, { from: '2024-01-02' }).map(m => m.id), ['2']);
-  assert.deepEqual(applyMessageFilters(messages, { to: '2024-01-02' }).map(m => m.id), ['1']);
-});
-
-test('preview loading handles valid responses and API failures', async () => {
-  let requested = null;
-  const api = {
+test('fetchCurrentUser validates and normalizes the current account', async () => {
+  const ok = await fetchCurrentUser({
     request: async route => {
-      requested = route;
-      return { ok: true, status: 200, data: [{ id: '1', content: 'keep', timestamp: '2024-01-01T00:00:00Z', author: { id: '1' } }] };
+      assert.equal(route, '/users/@me');
+      return { ok: true, status: 200, data: { id: '42', username: 'alice', global_name: 'Alice' } };
     },
-  };
-  const result = await loadModerationPreview(api, '123', { content: 'keep' });
-  assert.equal(result.ok, true);
-  assert.equal(result.messages.length, 1);
-  assert.equal(requested, '/channels/123/messages?limit=100');
+  });
+  assert.deepEqual(ok.user, { id: '42', username: 'alice' });
 
-  const failed = await loadModerationPreview({ request: async () => ({ ok: false, status: 401, kind: 'auth', error: 'Unauthorized' }) }, '123');
-  assert.equal(failed.ok, false);
-  assert.equal(failed.kind, 'auth');
+  const authFail = await fetchCurrentUser({
+    request: async () => ({ ok: false, status: 401, kind: 'auth', error: 'Unauthorized' }),
+  });
+  assert.equal(authFail.ok, false);
+  assert.equal(authFail.kind, 'auth');
 
-  const malformed = await loadModerationPreview({ request: async () => ({ ok: true, status: 200, data: { nope: true } }) }, '123');
+  const malformed = await fetchCurrentUser({ request: async () => ({ ok: true, status: 200, data: {} }) });
   assert.equal(malformed.ok, false);
 });
 
-test('deletion stops on failure and never counts failures or out-of-preview IDs as success', async () => {
-  const messages = [
-    { id: '1', content: 'one' },
-    { id: '2', content: 'two' },
-    { id: '3', content: 'three' },
-  ];
+test('bulk deletion paginates the whole channel and deletes only the logged-in account messages', async () => {
   const requested = [];
+  const deletes = [];
+  const page1 = Array.from({ length: 100 }, (_, index) => ({
+    id: String(200 - index),
+    author: { id: index % 10 === 0 ? 'me' : 'other' },
+    content: `page 1 message ${index}`,
+  }));
+  const page2 = [
+    { id: '100', author: { id: 'me' }, content: 'mine 100' },
+    { id: '99', author: { id: 'other' }, content: 'other 99' },
+  ];
+  let pageCalls = 0;
   const api = {
-    request: async (route) => {
-      requested.push(route);
-      if (route.endsWith('/messages/2')) return { ok: false, status: 401, kind: 'auth', error: 'Unauthorized' };
-      return { ok: true, status: 204, data: null };
+    request: async (route, options = {}) => {
+      requested.push([route, options.method || 'GET']);
+      if (options.method === 'DELETE') {
+        deletes.push(route);
+        return { ok: true, status: 204, data: null };
+      }
+      pageCalls++;
+      if (route.includes('&before=101')) return { ok: true, status: 200, data: page2 };
+      return { ok: true, status: 200, data: page1 };
     },
   };
-  const result = await deleteSelectedMessages({
+  const result = await deleteOwnMessagesInChannel({
     api,
     channelId: '10',
-    messages,
-    selectedIds: ['1', '2', '3', '999'],
+    userId: 'me',
   });
-  assert.equal(result.attempted, 2);
-  assert.equal(result.deleted, 1);
-  assert.equal(result.failed, 1);
-  assert.equal(result.stopped, true);
-  assert.equal(result.stopReason.kind, 'auth');
-  assert.deepEqual(requested, [
-    '/channels/10/messages/1',
-    '/channels/10/messages/2',
+  assert.equal(result.pages, 2);
+  assert.equal(result.scanned, 102);
+  assert.equal(result.ownFound, 11);
+  assert.equal(result.attempted, 11);
+  assert.equal(result.deleted, 11);
+  assert.equal(result.failed, 0);
+  assert.equal(result.stopped, false);
+  assert.equal(deletes.length, 11);
+  assert.deepEqual(deletes, [
+    '/channels/10/messages/200',
+    '/channels/10/messages/190',
+    '/channels/10/messages/180',
+    '/channels/10/messages/170',
+    '/channels/10/messages/160',
+    '/channels/10/messages/150',
+    '/channels/10/messages/140',
+    '/channels/10/messages/130',
+    '/channels/10/messages/120',
+    '/channels/10/messages/110',
+    '/channels/10/messages/100',
   ]);
+  assert.equal(pageCalls, 2);
+  assert.ok(requested.some(([route]) => route === '/channels/10/messages?limit=100'));
+  assert.ok(requested.some(([route]) => route === '/channels/10/messages?limit=100&before=101'));
+});
 
-  const cancelled = await deleteSelectedMessages({ api, channelId: '10', messages, selectedIds: [] });
-  assert.deepEqual(cancelled, {
-    attempted: 0,
-    deleted: 0,
-    failed: 0,
-    stopped: false,
-    stopReason: null,
-    failures: [],
-  });
-
-  // Permission and security failures stop immediately.
-  for (const kind of ['permission', 'security']) {
-    const stopRequested = [];
-    const stopResult = await deleteSelectedMessages({
-      api: {
-        request: async route => {
-          stopRequested.push(route);
-          return { ok: false, status: 403, kind, error: 'stopped' };
-        },
-      },
-      channelId: '10',
-      messages,
-      selectedIds: ['1', '2'],
-    });
-    assert.equal(stopResult.stopped, true);
-    assert.equal(stopResult.stopReason.kind, kind);
-    assert.equal(stopResult.deleted, 0);
-    assert.equal(stopResult.failed, 1);
-    assert.deepEqual(stopRequested, ['/channels/10/messages/1']);
-  }
-
-  // A non-critical 404 is reported as a failure but does not abort remaining selections.
-  const continuedRequested = [];
-  const continued = await deleteSelectedMessages({
-    api: {
-      request: async route => {
-        continuedRequested.push(route);
-        if (route.endsWith('/messages/1')) return { ok: false, status: 404, kind: 'request', error: 'Unknown Message' };
+test('bulk deletion handles stop requests and partial failures without deleting other authors', async () => {
+  const deletes = [];
+  let stop = false;
+  const api = {
+    request: async (route, options = {}) => {
+      if (options.method === 'DELETE') {
+        deletes.push(route);
+        if (route.endsWith('/messages/3')) return { ok: false, status: 404, kind: 'request', error: 'Unknown Message' };
         return { ok: true, status: 204, data: null };
+      }
+      return {
+        ok: true,
+        status: 200,
+        data: [
+          { id: '5', author: { id: 'me' } },
+          { id: '4', author: { id: 'other' } },
+          { id: '3', author: { id: 'me' } },
+          { id: '2', author: { id: 'me' } },
+        ],
+      };
+    },
+  };
+  const result = await deleteOwnMessagesInChannel({
+    api,
+    channelId: '10',
+    userId: 'me',
+    onProgress: event => {
+      if (event.type === 'deleted' && event.message.id === '5') stop = true;
+    },
+    shouldStop: () => stop,
+  });
+  assert.equal(result.stopped, true);
+  assert.equal(result.stopReason.kind, 'cancelled');
+  assert.equal(result.deleted, 1);
+  assert.deepEqual(deletes, ['/channels/10/messages/5']);
+
+  const continuedDeletes = [];
+  const continued = await deleteOwnMessagesInChannel({
+    api: {
+      request: async (route, options = {}) => {
+        if (options.method === 'DELETE') {
+          continuedDeletes.push(route);
+          if (route.endsWith('/messages/3')) return { ok: false, status: 404, kind: 'request', error: 'Unknown Message' };
+          return { ok: true, status: 204, data: null };
+        }
+        return {
+          ok: true,
+          status: 200,
+          data: [
+            { id: '3', author: { id: 'me' } },
+            { id: '2', author: { id: 'me' } },
+          ],
+        };
       },
     },
     channelId: '10',
-    messages,
-    selectedIds: ['1', '2'],
+    userId: 'me',
   });
   assert.equal(continued.stopped, false);
   assert.equal(continued.deleted, 1);
   assert.equal(continued.failed, 1);
-  assert.equal(continuedRequested.length, 2);
+  assert.deepEqual(continuedDeletes, ['/channels/10/messages/3', '/channels/10/messages/2']);
+});
+
+test('bulk deletion stops immediately on auth, permission and security failures', async () => {
+  for (const kind of ['auth', 'permission', 'security']) {
+    const requested = [];
+    const result = await deleteOwnMessagesInChannel({
+      api: {
+        request: async (route, options = {}) => {
+          requested.push([route, options.method || 'GET']);
+          if (!options.method) {
+            return { ok: true, status: 200, data: [{ id: '1', author: { id: 'me' } }, { id: '2', author: { id: 'me' } }] };
+          }
+          if (route.endsWith('/messages/1')) return { ok: true, status: 204, data: null };
+          return { ok: false, status: 403, kind, error: 'stopped' };
+        },
+      },
+      channelId: '10',
+      userId: 'me',
+    });
+    assert.equal(result.stopped, true);
+    assert.equal(result.stopReason.kind, kind);
+    assert.equal(result.deleted, 1);
+    assert.equal(result.failed, 1);
+    assert.equal(requested.filter(([, method]) => method === 'DELETE').length, 2);
+  }
+});
+
+test('bulk deletion stops if fetching messages fails', async () => {
+  const result = await deleteOwnMessagesInChannel({
+    api: { request: async () => ({ ok: false, status: 401, kind: 'auth', error: 'Unauthorized' }) },
+    channelId: '10',
+    userId: 'me',
+  });
+  assert.equal(result.stopped, true);
+  assert.equal(result.stopReason.kind, 'auth');
+  assert.equal(result.deleted, 0);
 });
 
 test('CSV parser handles BOM, quotes, escaped quotes, commas and newlines', () => {
@@ -626,4 +571,6 @@ test('userscript metadata removes upstream update URLs and keeps attribution/lic
   assert.match(source, /@license\s+MIT/);
   assert.match(source, /2pixel/);
   assert.match(source, /@grant\s+none/);
+  assert.match(source, /Delete all my messages in this channel/);
+  assert.doesNotMatch(source, /Verify bot/i);
 });

@@ -1,8 +1,8 @@
 {
   "name": "discord-double-plus-good",
   "private": true,
-  "version": "2.0.0",
-  "description": "Userscript for authorized Discord bot moderation, local history import/export and automatic in-memory session capture.",
+  "version": "2.1.0",
+  "description": "Userscript for one-button personal-account bulk deletion in the current Discord channel, automatic session capture and local history import/export.",
   "license": "MIT",
   "scripts": {
     "test": "node --test"
