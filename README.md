@@ -26,8 +26,9 @@ step is required.
   mention—users, roles, `@everyone` or `@here`, regardless of target—and shows
   toast alerts with a deduplicated tracked list. Ignores plain-text/email @
   matches, edits/DOM re-renders and channel-navigation removals.
-- **Export tab:** exports channel history to HTML, JSON or TXT with configurable
-  message limit.
+- **Export tab:** automatically fills the current channel ID, reflects the
+  automatically captured session token status, and exports channel history to
+  HTML, JSON or TXT with configurable message limit.
 - **Token tab:** automatic session token capture when the interface opens
   (works in Firefox without DevTools), account info, Detect, Copy and Clear.
 - **Local tab:** imports Discord's official data package JSON/CSV files for

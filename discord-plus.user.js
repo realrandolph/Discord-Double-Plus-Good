@@ -34,7 +34,7 @@
 // @description:ar     🗑 احذف رسائلك بشكل جماعي في أي قناة أو DM باستخدام Discord API v10 (حد معدل ذكي، إعادة المحاولة، فلاتر التاريخ/المحتوى). 👁 سجّل الرسائل المحذوفة في الوقت الفعلي. 👻 اكتشف Ghost Ping تلقائيًا مع إشعارات. 📦 صدّر تاريخ القناة بصيغة HTML/JSON/TXT. 🔑 كشف التوكن بنقرة واحدة + معلومات الحساب. لا تغادر أي بيانات متصفحك.
 
 // @namespace          https://github.com/realrandolph/Discord-Double-Plus-Good
-// @version            3.2.3
+// @version            3.2.4
 // @author             Engram
 // @license            MIT
 // @homepageURL        https://discord.com/invite/gGXJVSyF8W
@@ -55,7 +55,7 @@
 'use strict';
 
 // ─── CONSTANTS ───────────────────────────────────────────────────────────────
-const VERSION        = '3.2.3';
+const VERSION        = '3.2.4';
 const API            = 'https://discord.com/api/v10';
 const DISCORD_EPOCH  = 1420070400000n;
 const COMMUNITY      = 'https://discord.com/invite/gGXJVSyF8W';
@@ -2288,7 +2288,7 @@ function buildPanel() {
               <input class="dp2-input" id="dp2-exp-lim" type="number" value="500" min="1" max="10000">
             </div>
           </div>
-          <div class="dp2-warn">⚠ Token must be set in the Delete tab first.</div>
+          <div class="dp2-warn" id="dp2-exp-warn">Waiting for automatic session token capture…</div>
         </div>
         <div class="dp2-log" id="dp2-exp-log"></div>
         <div class="dp2-btn-row">
@@ -2446,6 +2446,23 @@ async function loadAccountInfo({ silent = false } = {}) {
   return accountLookupPromise;
 }
 
+function updateExportTokenHint() {
+  const el = document.getElementById('dp2-exp-warn');
+  if (!el) return;
+  const token = (document.getElementById('dp2-token')?.value.trim()) || S.token || (C && C.token) || '';
+  if (token) {
+    el.textContent = '✓ Session token captured automatically — ready to export.';
+    el.style.color = '#7d9b6f';
+    el.style.borderColor = 'rgba(125,155,111,.35)';
+    el.style.background = 'rgba(125,155,111,.08)';
+  } else {
+    el.textContent = 'Token not captured yet — wait a moment or set it in the Delete tab.';
+    el.style.color = '';
+    el.style.borderColor = '';
+    el.style.background = '';
+  }
+}
+
 function syncCapturedTokenToUi(snap, { forceInput = false } = {}) {
   if (!snap?.token) return false;
   const changed = S.token !== snap.token;
@@ -2459,6 +2476,7 @@ function syncCapturedTokenToUi(snap, { forceInput = false } = {}) {
     const authorIn = document.getElementById('dp2-author');
     if (authorIn && !authorIn.value.trim()) authorIn.value = snap.account.id;
   }
+  updateExportTokenHint();
   return true;
 }
 
@@ -2472,8 +2490,11 @@ function autoCaptureOnOpen() {
   const autoGuild = getGuildId();
   const chIn = document.getElementById('dp2-channel');
   const guildIn = document.getElementById('dp2-guild');
+  const expChIn = document.getElementById('dp2-exp-ch');
   if (chIn && autoCh) chIn.value = autoCh;
   if (guildIn) guildIn.value = autoGuild || '';
+  if (expChIn && autoCh) expChIn.value = autoCh;
+  updateExportTokenHint();
 
   const token = snap.token || grabToken();
   if (token) {
@@ -2486,6 +2507,7 @@ function autoCaptureOnOpen() {
   } else if (!S.token) {
     appendLog('Could not detect token automatically — use AUTO or paste manually', 'warn');
   }
+  updateExportTokenHint();
 }
 
 function wire(panel, tog) {
@@ -2612,6 +2634,12 @@ function wire(panel, tog) {
       tab.classList.add('active');
       panel.querySelector(`#dp2-pane-${tab.dataset.tab}`).classList.add('active');
       try { tab.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (_) {}
+      if (tab.dataset.tab === 'export') {
+        const ch = getChannelId();
+        const expCh = panel.querySelector('#dp2-exp-ch');
+        if (ch && expCh) expCh.value = ch;
+        updateExportTokenHint();
+      }
       if (tab.dataset.tab === 'token') {
         const token = S.token || grabToken();
         if (token) {
@@ -2635,6 +2663,7 @@ function wire(panel, tog) {
 
   // ── Delete tab ──
   const tokenIn = panel.querySelector('#dp2-token');
+  tokenIn.addEventListener('input', updateExportTokenHint);
   const channelIn = panel.querySelector('#dp2-channel');
   const guildIn = panel.querySelector('#dp2-guild');
   const authorIn = panel.querySelector('#dp2-author');
@@ -2762,6 +2791,7 @@ function wire(panel, tog) {
     ui.textContent = 'Detect token to see account info.';
     ui.style.color = 'rgba(215,208,194,.45)';
     if (C) C.clearToken();
+    updateExportTokenHint();
   };
 
   // ── Local data tab ──
@@ -2872,6 +2902,8 @@ function wire(panel, tog) {
       }
     });
   }
+
+  updateExportTokenHint();
 
   // Auto-detect on load
   setTimeout(() => {
