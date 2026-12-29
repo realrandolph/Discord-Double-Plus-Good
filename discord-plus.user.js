@@ -34,7 +34,7 @@
 // @description:ar     🗑 احذف رسائلك بشكل جماعي في أي قناة أو DM باستخدام Discord API v10 (حد معدل ذكي، إعادة المحاولة، فلاتر التاريخ/المحتوى). 👁 سجّل الرسائل المحذوفة في الوقت الفعلي. 👻 اكتشف Ghost Ping تلقائيًا مع إشعارات. 📦 صدّر تاريخ القناة بصيغة HTML/JSON/TXT. 🔑 كشف التوكن بنقرة واحدة + معلومات الحساب. لا تغادر أي بيانات متصفحك.
 
 // @namespace          https://github.com/realrandolph/Discord-Double-Plus-Good
-// @version            3.2.7
+// @version            3.2.8
 // @author             Engram
 // @license            MIT
 // @homepageURL        https://discord.com/invite/gGXJVSyF8W
@@ -55,7 +55,7 @@
 'use strict';
 
 // ─── CONSTANTS ───────────────────────────────────────────────────────────────
-const VERSION        = '3.2.7';
+const VERSION        = '3.2.8';
 const API            = 'https://discord.com/api/v10';
 const DISCORD_EPOCH  = 1420070400000n;
 const COMMUNITY      = 'https://discord.com/invite/gGXJVSyF8W';
@@ -2009,7 +2009,8 @@ addStyle(`
   color:rgba(184,148,68,.75); line-height:1.5;
 }
 .dp2-input-wrap { position:relative; }
-.dp2-input-wrap .dp2-input { padding-right:88px; }
+.dp2-input-wrap .dp2-input { padding-right:48px; }
+.dp2-input-wrap.dp2-export-input-wrap .dp2-input { padding-right:88px; }
 .dp2-input-wrap .dp2-inline-btn { top:50%; transform:translateY(-50%); }
 .dp2-export-token-status {
   position:absolute; right:52px; top:50%; transform:translateY(-50%);
@@ -2180,11 +2181,12 @@ function buildPanel() {
         <div class="dp2-card">
           <div class="dp2-lbl">Authentication</div>
           <div class="dp2-field">
-            <label>Token</label>
-            <input class="dp2-input" id="dp2-token" type="password" placeholder="auto-detected or paste here">
-            <button class="dp2-inline-btn" id="dp2-auto-tok">AUTO</button>
+            <label>Auth Token</label>
+            <div class="dp2-input-wrap">
+              <input class="dp2-input" id="dp2-token" type="password" placeholder="auto-detected or paste here">
+              <button class="dp2-inline-btn" id="dp2-auto-tok">AUTO</button>
+            </div>
           </div>
-          <div class="dp2-warn" style="margin-top:8px">⚠ Token never leaves your browser. NEVER share it.</div>
         </div>
 
         <div class="dp2-card">
@@ -2192,19 +2194,25 @@ function buildPanel() {
           <div class="dp2-row">
             <div class="dp2-field">
               <label>Channel ID</label>
-              <input class="dp2-input" id="dp2-channel" placeholder="from URL">
-              <button class="dp2-inline-btn" id="dp2-auto-ch">AUTO</button>
+              <div class="dp2-input-wrap">
+                <input class="dp2-input" id="dp2-channel" placeholder="from URL">
+                <button class="dp2-inline-btn" id="dp2-auto-ch">AUTO</button>
+              </div>
             </div>
             <div class="dp2-field">
               <label>Guild ID (opt)</label>
-              <input class="dp2-input" id="dp2-guild" placeholder="server">
-              <button class="dp2-inline-btn" id="dp2-auto-guild">AUTO</button>
+              <div class="dp2-input-wrap">
+                <input class="dp2-input" id="dp2-guild" placeholder="server">
+                <button class="dp2-inline-btn" id="dp2-auto-guild">AUTO</button>
+              </div>
             </div>
           </div>
           <div class="dp2-field" style="margin-top:7px">
             <label>Author ID (defaults to you)</label>
-            <input class="dp2-input" id="dp2-author" placeholder="your user ID">
-            <button class="dp2-inline-btn" id="dp2-auto-me">ME</button>
+            <div class="dp2-input-wrap">
+              <input class="dp2-input" id="dp2-author" placeholder="your user ID">
+              <button class="dp2-inline-btn" id="dp2-auto-me">ME</button>
+            </div>
           </div>
         </div>
 
@@ -2292,7 +2300,7 @@ function buildPanel() {
           <div class="dp2-lbl">Export Channel Messages</div>
           <div class="dp2-field" style="margin-bottom:8px">
             <label>Channel ID</label>
-            <div class="dp2-input-wrap">
+            <div class="dp2-input-wrap dp2-export-input-wrap">
               <input class="dp2-input" id="dp2-exp-ch" placeholder="channel to export">
               <div class="dp2-export-token-status missing" id="dp2-exp-token-status" role="status" aria-live="polite" tabindex="0">
                 <span class="dp2-token-icon" id="dp2-exp-token-icon" aria-hidden="true"></span>
