@@ -22,6 +22,7 @@ const {
   requestSearchPage,
   flattenSearchMessages,
   matchesMessageFilters,
+  applyJitter,
   parseCsv,
   importPackageTexts,
   formatExport,
@@ -188,6 +189,7 @@ test('capture hooks learn tokens from fetch, XHR and WebSocket traffic', async (
 test('API client reports explicit failures, uses raw user-token auth and omits cookies', async () => {
   let calls = 0;
   const api = new DiscordApi({
+    retryJitterMs: 0,
     token: 'user-token',
     fetchImpl: async () => {
       calls++;
@@ -200,24 +202,28 @@ test('API client reports explicit failures, uses raw user-token auth and omits c
   assert.equal(calls, 1);
 
   const permissionApi = new DiscordApi({
+    retryJitterMs: 0,
     token: 'user-token',
     fetchImpl: async () => fakeResponse(403, { message: 'Missing Permissions' }),
   });
   assert.equal((await permissionApi.request('/channels/1')).kind, 'permission');
 
   const securityApi = new DiscordApi({
+    retryJitterMs: 0,
     token: 'user-token',
     fetchImpl: async () => fakeResponse(400, { captcha_key: ['captcha'], message: 'Captcha required' }),
   });
   assert.equal((await securityApi.request('/channels/1')).kind, 'security');
 
   const serverApi = new DiscordApi({
+    retryJitterMs: 0,
     token: 'user-token',
     fetchImpl: async () => fakeResponse(500, { message: 'Internal error' }),
   });
   assert.equal((await serverApi.request('/channels/1')).kind, 'server');
 
   const networkApi = new DiscordApi({
+    retryJitterMs: 0,
     token: 'user-token',
     fetchImpl: async () => { throw new Error('offline'); },
   });
@@ -225,6 +231,7 @@ test('API client reports explicit failures, uses raw user-token auth and omits c
 
   let seen = null;
   const okApi = new DiscordApi({
+    retryJitterMs: 0,
     token: 'user-secret',
     fetchImpl: async (url, init) => {
       seen = { url, init };
@@ -242,6 +249,7 @@ test('API client obeys rate limits, header fallbacks and pre-emptive cooldowns',
   const sleeps = [];
   let calls = 0;
   const api = new DiscordApi({
+    retryJitterMs: 0,
     token: 'user-token',
     sleepImpl: async ms => { sleeps.push(ms); },
     fetchImpl: async () => {
@@ -257,6 +265,7 @@ test('API client obeys rate limits, header fallbacks and pre-emptive cooldowns',
   const exhaustedSleeps = [];
   let exhaustedCalls = 0;
   const exhaustedApi = new DiscordApi({
+    retryJitterMs: 0,
     token: 'user-token',
     max429Retries: 2,
     sleepImpl: async ms => { exhaustedSleeps.push(ms); },
@@ -274,6 +283,7 @@ test('API client obeys rate limits, header fallbacks and pre-emptive cooldowns',
   const headerSleeps = [];
   let headerCalls = 0;
   const headerApi = new DiscordApi({
+    retryJitterMs: 0,
     token: 'user-token',
     sleepImpl: async ms => { headerSleeps.push(ms); },
     fetchImpl: async () => {
@@ -288,6 +298,7 @@ test('API client obeys rate limits, header fallbacks and pre-emptive cooldowns',
   const cooldownSleeps = [];
   let cooldownCalls = 0;
   const cooldownApi = new DiscordApi({
+    retryJitterMs: 0,
     token: 'user-token',
     sleepImpl: async ms => { cooldownSleeps.push(ms); },
     fetchImpl: async () => {
@@ -306,6 +317,7 @@ test('API client obeys rate limits, header fallbacks and pre-emptive cooldowns',
 
 test('API client treats response body read failures as failures', async () => {
   const api = new DiscordApi({
+    retryJitterMs: 0,
     token: 'user-token',
     fetchImpl: async () => ({
       status: 204,
@@ -316,6 +328,35 @@ test('API client treats response body read failures as failures', async () => {
   const result = await api.request('/channels/1/messages/2', { method: 'DELETE' });
   assert.equal(result.ok, false);
   assert.equal(result.kind, 'request');
+});
+
+test('applyJitter adds bounded randomized delay and API retries include jitter', async () => {
+  assert.equal(applyJitter(100, 50, () => 0), 100);
+  assert.equal(applyJitter(100, 50, () => 0.5), 125);
+  assert.equal(applyJitter(100, 50, () => 0.999), 149);
+  assert.equal(applyJitter(100, 0, () => 0.9), 100);
+
+  const originalRandom = Math.random;
+  Math.random = () => 0.5;
+  try {
+    const sleeps = [];
+    let calls = 0;
+    const api = new DiscordApi({
+      token: 'user-token',
+      retryBufferMs: 250,
+      retryJitterMs: 100,
+      sleepImpl: async ms => { sleeps.push(ms); },
+      fetchImpl: async () => {
+        calls++;
+        if (calls === 1) return fakeResponse(429, { retry_after: 0.25 });
+        return fakeResponse(200, { ok: true });
+      },
+    });
+    assert.equal((await api.request('/channels/1/messages')).ok, true);
+    assert.deepEqual(sleeps, [550]);
+  } finally {
+    Math.random = originalRandom;
+  }
 });
 
 test('fetchCurrentUser validates and normalizes the current account', async () => {

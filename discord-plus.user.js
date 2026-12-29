@@ -34,7 +34,7 @@
 // @description:ar     🗑 احذف رسائلك بشكل جماعي في أي قناة أو DM باستخدام Discord API v10 (حد معدل ذكي، إعادة المحاولة، فلاتر التاريخ/المحتوى). 👁 سجّل الرسائل المحذوفة في الوقت الفعلي. 👻 اكتشف Ghost Ping تلقائيًا مع إشعارات. 📦 صدّر تاريخ القناة بصيغة HTML/JSON/TXT. 🔑 كشف التوكن بنقرة واحدة + معلومات الحساب. لا تغادر أي بيانات متصفحك.
 
 // @namespace          https://github.com/realrandolph/Discord-Double-Plus-Good
-// @version            3.1.0
+// @version            3.1.1
 // @author             Engram
 // @license            MIT
 // @homepageURL        https://discord.com/invite/gGXJVSyF8W
@@ -55,7 +55,7 @@
 'use strict';
 
 // ─── CONSTANTS ───────────────────────────────────────────────────────────────
-const VERSION        = '3.1.0';
+const VERSION        = '3.1.1';
 const API            = 'https://discord.com/api/v10';
 const DISCORD_EPOCH  = 1420070400000n;
 const COMMUNITY      = 'https://discord.com/invite/gGXJVSyF8W';
@@ -84,6 +84,15 @@ let C = null;
 
 // ─── UTILS ───────────────────────────────────────────────────────────────────
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function applyJitter(baseMs, jitterMs = 0, random = Math.random) {
+  const base = Math.max(0, Number(baseMs) || 0);
+  const jitter = Math.max(0, Number(jitterMs) || 0);
+  if (jitter <= 0) return base;
+  const r = Number(random());
+  const safeR = Number.isFinite(r) ? Math.max(0, Math.min(1, r)) : 0;
+  return base + Math.floor(safeR * jitter);
+}
 
 function snowflakeFromDate(d) {
   return ((BigInt(d.getTime()) - DISCORD_EPOCH) << 22n).toString();
@@ -458,6 +467,7 @@ class DiscordApi {
     baseUrl = API,
     max429Retries = MAX_RETRIES,
     retryBufferMs = 250,
+    retryJitterMs = 250,
     onRateLimit = null,
   } = {}) {
     this.token = token;
@@ -467,6 +477,7 @@ class DiscordApi {
     this.baseUrl = baseUrl;
     this.max429Retries = max429Retries;
     this.retryBufferMs = retryBufferMs;
+    this.retryJitterMs = retryJitterMs;
     this.onRateLimit = onRateLimit;
     this.cooldowns = new Map();
   }
@@ -536,7 +547,8 @@ class DiscordApi {
           try { this.onRateLimit(waitSeconds, status, apiMessage); } catch (_) {}
         }
         if (attempt < this.max429Retries) {
-          await this.sleepImpl(waitSeconds * 1000 + Math.max(0, this.retryBufferMs));
+          const retryWait = waitSeconds * 1000 + Math.max(0, this.retryBufferMs) + applyJitter(0, this.retryJitterMs);
+          await this.sleepImpl(retryWait);
           continue;
         }
         return { ok: false, status, kind: 'rate_limit', error: apiMessage || 'Rate limited — stopped after retries' };
@@ -546,7 +558,7 @@ class DiscordApi {
         const remaining = getHeader('x-ratelimit-remaining');
         const resetAfter = Number(getHeader('x-ratelimit-reset-after'));
         if (remaining !== null && Number(remaining) === 0 && Number.isFinite(resetAfter) && resetAfter > 0) {
-          this.cooldowns.set(bucketKey, Date.now() + resetAfter * 1000);
+          this.cooldowns.set(bucketKey, Date.now() + resetAfter * 1000 + applyJitter(0, this.retryJitterMs));
         }
         if (bodyError) return { ok: false, status, kind: 'request', error: 'Could not read response body' };
         return { ok: true, status, data };
@@ -657,6 +669,7 @@ async function requestSearchPage(api, {
   maxId = null,
   sleepImpl = sleep,
   max202Retries = 3,
+  jitterMs = 0,
   onSearchWait = null,
 }) {
   const params = new URLSearchParams();
@@ -679,8 +692,9 @@ async function requestSearchPage(api, {
   let retries = 0;
   while (res.ok && Number(res.status) === 202 && retries < max202Retries) {
     retries++;
-    if (onSearchWait) onSearchWait(2000, retries);
-    await sleepImpl(2000);
+    const waitMs = applyJitter(2000, jitterMs);
+    if (onSearchWait) onSearchWait(waitMs, retries);
+    await sleepImpl(waitMs);
     res = await api.request(endpoint);
   }
   if (res.ok && Number(res.status) === 202) {
@@ -713,7 +727,7 @@ async function deleteMessageBatch({
   shouldStop,
 }) {
   const isStopped = () => typeof shouldStop === 'function' && shouldStop();
-  const nextDelay = () => Math.max(0, delayMs) + (jitterMs > 0 ? Math.floor(Math.random() * jitterMs) : 0);
+  const nextDelay = () => applyJitter(delayMs, jitterMs);
 
   for (const message of messages) {
     if (isStopped()) {
@@ -780,6 +794,7 @@ async function searchAndDeleteOwnMessages({
       filters,
       maxId,
       sleepImpl,
+      jitterMs,
       onSearchWait: (waitMs, attempt) => {
         if (onProgress) onProgress({ type: 'search-wait', waitMs, attempt, progress: result });
       },
@@ -835,7 +850,7 @@ async function searchAndDeleteOwnMessages({
     const nextMaxId = (BigInt(oldestRawId) - 1n).toString();
     if (maxId && BigInt(nextMaxId) >= BigInt(maxId)) break;
     maxId = nextMaxId;
-    if (searchDelayMs > 0) await sleepImpl(searchDelayMs);
+    if (searchDelayMs > 0 || jitterMs > 0) await sleepImpl(applyJitter(searchDelayMs, jitterMs));
   }
   return { fallback: false };
 }
@@ -903,7 +918,7 @@ async function historyAndDeleteOwnMessages({
 
     if (minId && pageOldestId && BigInt(pageOldestId) < BigInt(minId)) break;
     if (!before || page.length < 100) break;
-    if (fetchDelayMs > 0) await sleepImpl(fetchDelayMs);
+    if (fetchDelayMs > 0 || jitterMs > 0) await sleepImpl(applyJitter(fetchDelayMs, jitterMs));
   }
 }
 
@@ -1111,7 +1126,7 @@ function startLogger() {
 }
 
 // ─── FEATURE: EXPORT ─────────────────────────────────────────────────────────
-async function exportChannel(channelId, format, limit, fetchDelayMs = 100) {
+async function exportChannel(channelId, format, limit, fetchDelayMs = 100, jitterMs = 250) {
   appendLog(`Fetching up to ${limit} messages…`, 'info');
   const api = makeApi();
   let all = [];
@@ -1132,7 +1147,7 @@ async function exportChannel(channelId, format, limit, fetchDelayMs = 100) {
     before = d[d.length - 1].id;
     remaining -= d.length;
     appendLog(`Fetched ${all.length}…`, 'info');
-    if (fetchDelayMs > 0) await sleep(fetchDelayMs);
+    if (fetchDelayMs > 0 || jitterMs > 0) await sleep(applyJitter(fetchDelayMs, jitterMs));
   }
 
   appendLog(`Collected ${all.length} messages.`, 'ok');
@@ -2745,6 +2760,7 @@ if (typeof module !== 'undefined' && module.exports) {
     flattenSearchMessages,
     matchesMessageFilters,
     snowflakeFromDate,
+    applyJitter,
     parseCsv,
     normalizeMessageRecord,
     extractMessageArray,

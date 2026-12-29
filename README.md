@@ -11,9 +11,11 @@ step is required.
   content, link, file, NSFW and pinned filters. Uses Discord server-side message
   search first for fast indexed finding, with automatic fallback to paginated
   channel history when search is unavailable. Includes **Delete delay** and
-  **Fetch/Search delay** sliders (conservative defaults), rate-limit header
-  handling, 429 retry buffering, 202 search-index warm-up retries, explicit
-  success/failure logging, Scanned/Deleted/Failed counters and Stop control.
+  **Fetch/Search delay** sliders (conservative defaults), randomized jitter on
+  all paced operations (deletes, search/history/export page requests, 429
+  retries and pre-emptive cooldowns), rate-limit header handling, 429 retry
+  buffering, 202 search-index warm-up retries, explicit success/failure
+  logging, Scanned/Deleted/Failed counters and Stop control.
 - **Logger tab:** captures messages removed from the Discord DOM in real time
   (500-message buffer) with JSON export.
 - **Ghost tab:** detects deleted messages containing @mentions and shows toast
