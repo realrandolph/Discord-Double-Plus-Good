@@ -495,6 +495,31 @@ test('message filters honor content, dates, links, files and pinned state', () =
   assert.equal(matchesMessageFilters(base, { pinned: true }), false);
 });
 
+test('scanning emits page progress even when pages contain no matching messages', async () => {
+  const events = [];
+  const page = Array.from({ length: 100 }, (_, index) => ({
+    id: String(200 - index),
+    author: { id: 'other' },
+    timestamp: '2024-01-01T12:00:00Z',
+    content: 'other message',
+  }));
+  let calls = 0;
+  const result = await deleteOwnMessagesInChannel({
+    api: {
+      request: async () => {
+        calls++;
+        return { ok: true, status: 200, data: calls === 1 ? page : [] };
+      },
+    },
+    channelId: '10',
+    userId: 'me',
+    onProgress: event => events.push({ type: event.type, pages: event.progress.pages, scanned: event.progress.scanned }),
+  });
+  assert.equal(result.scanned, 100);
+  assert.equal(result.deleted, 0);
+  assert.deepEqual(events, [{ type: 'page', pages: 1, scanned: 100 }]);
+});
+
 test('bulk deletion applies delete and fetch pacing delays', async () => {
   const sleeps = [];
   const page = Array.from({ length: 100 }, (_, index) => ({

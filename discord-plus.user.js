@@ -681,6 +681,7 @@ async function deleteOwnMessagesInChannel({
 
     const ownMessages = page.filter(message => matchesMessageFilters(message, { ...filters, authorId: userId }));
     result.ownFound += ownMessages.length;
+    if (onProgress) onProgress({ type: 'page', pageSize: page.length, progress: result });
 
     for (const message of ownMessages) {
       if (isStopped()) {
@@ -768,7 +769,9 @@ async function runDelete(opts) {
           S.failCount = p.failed;
           uiSync();
         }
-        if (event.type === 'deleted') appendLog(`✓ ${event.message.id}`, 'ok');
+        if (event.type === 'page') {
+          appendLog(`Page ${p.pages}: scanned ${p.scanned} total, ${p.ownFound} matching, ${p.deleted} deleted`, 'info');
+        } else if (event.type === 'deleted') appendLog(`✓ ${event.message.id}`, 'ok');
         else if (event.type === 'failed') appendLog(`✗ ${event.message.id}: ${event.result.error}`, 'error');
         else if (event.type === 'fetch-failed') appendLog(`Fetch error: ${event.result.error}`, 'error');
       },
@@ -844,7 +847,7 @@ function startLogger() {
 }
 
 // ─── FEATURE: EXPORT ─────────────────────────────────────────────────────────
-async function exportChannel(channelId, format, limit, fetchDelayMs = 600) {
+async function exportChannel(channelId, format, limit, fetchDelayMs = 100) {
   appendLog(`Fetching up to ${limit} messages…`, 'info');
   const api = makeApi();
   let all = [];
@@ -1779,8 +1782,8 @@ function buildPanel() {
           </div>
           <div class="dp2-slider-row" style="margin-top:8px">
             <span class="dp2-slider-name">Fetch</span>
-            <input class="dp2-slider" id="dp2-fetch-delay" type="range" min="0" max="2000" value="600" step="50">
-            <span class="dp2-slider-val" id="dp2-fetch-delay-lbl">600ms</span>
+            <input class="dp2-slider" id="dp2-fetch-delay" type="range" min="0" max="2000" value="100" step="50">
+            <span class="dp2-slider-val" id="dp2-fetch-delay-lbl">100ms</span>
           </div>
         </div>
 
