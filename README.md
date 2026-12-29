@@ -1,7 +1,8 @@
 # Discord Double Plus Good
 
 A fork of Discord Plus+ V1 with the complete tabbed toolkit restored and
-reliable automatic session capture.
+reliable automatic session capture. The userscript is self-contained; no build
+step is required.
 
 ## Features
 
