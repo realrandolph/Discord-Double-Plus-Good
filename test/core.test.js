@@ -22,6 +22,7 @@ const {
   requestSearchPage,
   flattenSearchMessages,
   matchesMessageFilters,
+  increasePacingDelay,
   applyJitter,
   parseCsv,
   importPackageTexts,
@@ -335,17 +336,22 @@ test('applyJitter adds bounded randomized delay and API retries include jitter',
   assert.equal(applyJitter(100, 50, () => 0.5), 125);
   assert.equal(applyJitter(100, 50, () => 0.999), 149);
   assert.equal(applyJitter(100, 0, () => 0.9), 100);
+  assert.equal(increasePacingDelay(1000, 250, 5000), 1250);
+  assert.equal(increasePacingDelay(4950, 250, 5000), 5000);
+  assert.equal(increasePacingDelay(0, 250, 5000), 250);
 
   const originalRandom = Math.random;
   Math.random = () => 0.5;
   try {
     const sleeps = [];
     let calls = 0;
+    let rateLimitHit = null;
     const api = new DiscordApi({
       token: 'user-token',
       retryBufferMs: 250,
       retryJitterMs: 100,
       sleepImpl: async ms => { sleeps.push(ms); },
+      onRateLimit: waitSeconds => { rateLimitHit = waitSeconds; },
       fetchImpl: async () => {
         calls++;
         if (calls === 1) return fakeResponse(429, { retry_after: 0.25 });
@@ -354,9 +360,40 @@ test('applyJitter adds bounded randomized delay and API retries include jitter',
     });
     assert.equal((await api.request('/channels/1/messages')).ok, true);
     assert.deepEqual(sleeps, [550]);
+    assert.equal(rateLimitHit, 0.25);
   } finally {
     Math.random = originalRandom;
   }
+});
+
+test('pacing delay callbacks are re-evaluated for each mutation', async () => {
+  const sleeps = [];
+  let currentDelay = 100;
+  const api = {
+    request: async (route, options = {}) => {
+      if (options.method === 'DELETE') return { ok: true, status: 204, data: null };
+      return {
+        ok: true,
+        status: 200,
+        data: [
+          { id: '2', channel_id: '10', author: { id: 'me' }, content: '.', timestamp: '2024-01-01T12:00:00Z' },
+          { id: '1', channel_id: '10', author: { id: 'me' }, content: '.', timestamp: '2024-01-01T11:00:00Z' },
+        ],
+      };
+    },
+  };
+  const result = await deleteOwnMessagesInChannel({
+    api,
+    channelId: '10',
+    userId: 'me',
+    strategy: 'history',
+    editBeforeDelete: false,
+    delayMs: () => { const value = currentDelay; currentDelay += 100; return value; },
+    jitterMs: 0,
+    sleepImpl: async ms => { sleeps.push(ms); },
+  });
+  assert.equal(result.deleted, 2);
+  assert.deepEqual(sleeps, [100, 200]);
 });
 
 test('fetchCurrentUser validates and normalizes the current account', async () => {

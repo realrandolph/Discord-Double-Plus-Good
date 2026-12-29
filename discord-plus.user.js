@@ -34,7 +34,7 @@
 // @description:ar     🗑 احذف رسائلك بشكل جماعي في أي قناة أو DM باستخدام Discord API v10 (حد معدل ذكي، إعادة المحاولة، فلاتر التاريخ/المحتوى). 👁 سجّل الرسائل المحذوفة في الوقت الفعلي. 👻 اكتشف Ghost Ping تلقائيًا مع إشعارات. 📦 صدّر تاريخ القناة بصيغة HTML/JSON/TXT. 🔑 كشف التوكن بنقرة واحدة + معلومات الحساب. لا تغادر أي بيانات متصفحك.
 
 // @namespace          https://github.com/realrandolph/Discord-Double-Plus-Good
-// @version            3.2.0
+// @version            3.2.1
 // @author             Engram
 // @license            MIT
 // @homepageURL        https://discord.com/invite/gGXJVSyF8W
@@ -55,7 +55,7 @@
 'use strict';
 
 // ─── CONSTANTS ───────────────────────────────────────────────────────────────
-const VERSION        = '3.2.0';
+const VERSION        = '3.2.1';
 const API            = 'https://discord.com/api/v10';
 const DISCORD_EPOCH  = 1420070400000n;
 const COMMUNITY      = 'https://discord.com/invite/gGXJVSyF8W';
@@ -84,6 +84,13 @@ let C = null;
 
 // ─── UTILS ───────────────────────────────────────────────────────────────────
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function increasePacingDelay(currentMs, stepMs = 250, maxMs = 5000) {
+  const current = Math.max(0, Number(currentMs) || 0);
+  const step = Math.max(0, Number(stepMs) || 0);
+  const max = Math.max(0, Number(maxMs) || 0);
+  return Math.min(max, current + step);
+}
 
 function applyJitter(baseMs, jitterMs = 0, random = Math.random) {
   const base = Math.max(0, Number(baseMs) || 0);
@@ -580,10 +587,13 @@ class DiscordApi {
   }
 }
 
-function makeApi() {
+function makeApi({ onRateLimit = null } = {}) {
   return new DiscordApi({
     token: S.token,
-    onRateLimit: waitSeconds => appendLog(`⏳ Rate limited — waiting ${waitSeconds.toFixed(1)}s`, 'warn'),
+    onRateLimit: (waitSeconds, status, message) => {
+      appendLog(`⏳ Rate limited — waiting ${waitSeconds.toFixed(1)}s`, 'warn');
+      if (typeof onRateLimit === 'function') onRateLimit(waitSeconds, status, message);
+    },
   });
 }
 
@@ -728,7 +738,8 @@ async function deleteMessageBatch({
   shouldStop,
 }) {
   const isStopped = () => typeof shouldStop === 'function' && shouldStop();
-  const nextDelay = () => applyJitter(delayMs, jitterMs);
+  const resolveMs = value => (typeof value === 'function' ? value() : value);
+  const nextDelay = () => applyJitter(resolveMs(delayMs), jitterMs);
   const messagePath = message => `/channels/${encodeURIComponent(channelId)}/messages/${encodeURIComponent(message.id)}`;
 
   for (const message of messages) {
@@ -884,7 +895,8 @@ async function searchAndDeleteOwnMessages({
     const nextMaxId = (BigInt(oldestRawId) - 1n).toString();
     if (maxId && BigInt(nextMaxId) >= BigInt(maxId)) break;
     maxId = nextMaxId;
-    if (searchDelayMs > 0 || jitterMs > 0) await sleepImpl(applyJitter(searchDelayMs, jitterMs));
+    const currentSearchDelay = typeof searchDelayMs === 'function' ? searchDelayMs() : searchDelayMs;
+    if (currentSearchDelay > 0 || jitterMs > 0) await sleepImpl(applyJitter(currentSearchDelay, jitterMs));
   }
   return { fallback: false };
 }
@@ -954,7 +966,8 @@ async function historyAndDeleteOwnMessages({
 
     if (minId && pageOldestId && BigInt(pageOldestId) < BigInt(minId)) break;
     if (!before || page.length < 100) break;
-    if (fetchDelayMs > 0 || jitterMs > 0) await sleepImpl(applyJitter(fetchDelayMs, jitterMs));
+    const currentFetchDelay = typeof fetchDelayMs === 'function' ? fetchDelayMs() : fetchDelayMs;
+    if (currentFetchDelay > 0 || jitterMs > 0) await sleepImpl(applyJitter(currentFetchDelay, jitterMs));
   }
 }
 
@@ -1049,7 +1062,18 @@ async function runDelete(opts) {
       appendLog(`Using current account: ${me.username} (${me.id})`, 'ok');
     }
 
-    const api = makeApi();
+    const pacing = {
+      deleteMs: opts.delayMs,
+      fetchMs: opts.fetchDelayMs || 0,
+      searchMs: opts.fetchDelayMs || 0,
+    };
+    const slowDownOnRateLimit = () => {
+      pacing.deleteMs = increasePacingDelay(pacing.deleteMs, 250, 5000);
+      pacing.fetchMs = increasePacingDelay(pacing.fetchMs, 250, 5000);
+      pacing.searchMs = increasePacingDelay(pacing.searchMs, 250, 5000);
+      appendLog(`⏳ Rate limit hit — increasing delays to delete ${pacing.deleteMs}ms, fetch/search ${pacing.fetchMs}ms`, 'warn');
+    };
+    const api = makeApi({ onRateLimit: slowDownOnRateLimit });
     const result = await deleteOwnMessagesInChannel({
       api,
       channelId: opts.channelId,
@@ -1064,11 +1088,11 @@ async function runDelete(opts) {
         nsfw: opts.nsfw,
         pinned: opts.pinned,
       },
-      delayMs: opts.delayMs,
+      delayMs: () => pacing.deleteMs,
       jitterMs: 250,
       editBeforeDelete: opts.editBeforeDelete !== false,
-      fetchDelayMs: opts.fetchDelayMs || 0,
-      searchDelayMs: opts.fetchDelayMs || 0,
+      fetchDelayMs: () => pacing.fetchMs,
+      searchDelayMs: () => pacing.searchMs,
       shouldStop: () => S.delStopped,
       onProgress: event => {
         const p = event.progress;
@@ -1172,7 +1196,13 @@ function startLogger() {
 // ─── FEATURE: EXPORT ─────────────────────────────────────────────────────────
 async function exportChannel(channelId, format, limit, fetchDelayMs = 100, jitterMs = 250) {
   appendLog(`Fetching up to ${limit} messages…`, 'info');
-  const api = makeApi();
+  let currentFetchDelay = fetchDelayMs;
+  const api = makeApi({
+    onRateLimit: () => {
+      currentFetchDelay = increasePacingDelay(currentFetchDelay, 250, 5000);
+      appendLog(`⏳ Rate limit hit — increasing export fetch delay to ${currentFetchDelay}ms`, 'warn');
+    },
+  });
   let all = [];
   let before = null;
   let remaining = limit;
@@ -1191,7 +1221,7 @@ async function exportChannel(channelId, format, limit, fetchDelayMs = 100, jitte
     before = d[d.length - 1].id;
     remaining -= d.length;
     appendLog(`Fetched ${all.length}…`, 'info');
-    if (fetchDelayMs > 0 || jitterMs > 0) await sleep(applyJitter(fetchDelayMs, jitterMs));
+    if (currentFetchDelay > 0 || jitterMs > 0) await sleep(applyJitter(currentFetchDelay, jitterMs));
   }
 
   appendLog(`Collected ${all.length} messages.`, 'ok');
@@ -2806,6 +2836,7 @@ if (typeof module !== 'undefined' && module.exports) {
     flattenSearchMessages,
     matchesMessageFilters,
     snowflakeFromDate,
+    increasePacingDelay,
     applyJitter,
     parseCsv,
     normalizeMessageRecord,
