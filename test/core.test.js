@@ -846,4 +846,9 @@ test('userscript metadata preserves full feature UI, rate controls, auto capture
   assert.doesNotMatch(source, /dp2-hdr-title">Discord Plus\+/);
   assert.match(source, /<div class="dp2-foot-txt">DISCORD\+\+GOOD v\$\{VERSION\} by Engram/);
   assert.doesNotMatch(source, /©/);
+  assert.match(source, /class="dp2-close-btn" id="dp2-close"[^>]*>×<\/button>/);
+  assert.doesNotMatch(source, /id="dp2-min"/);
+  assert.doesNotMatch(source, /dp2-drag-dot/);
+  assert.match(source, /tabsEl\.addEventListener\('wheel'/);
+  assert.match(source, /\.dp2-tabs::-webkit-scrollbar \{ height:4px; \}/);
 });

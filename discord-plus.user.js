@@ -34,7 +34,7 @@
 // @description:ar     🗑 احذف رسائلك بشكل جماعي في أي قناة أو DM باستخدام Discord API v10 (حد معدل ذكي، إعادة المحاولة، فلاتر التاريخ/المحتوى). 👁 سجّل الرسائل المحذوفة في الوقت الفعلي. 👻 اكتشف Ghost Ping تلقائيًا مع إشعارات. 📦 صدّر تاريخ القناة بصيغة HTML/JSON/TXT. 🔑 كشف التوكن بنقرة واحدة + معلومات الحساب. لا تغادر أي بيانات متصفحك.
 
 // @namespace          https://github.com/realrandolph/Discord-Double-Plus-Good
-// @version            3.1.1
+// @version            3.1.2
 // @author             Engram
 // @license            MIT
 // @homepageURL        https://discord.com/invite/gGXJVSyF8W
@@ -55,7 +55,7 @@
 'use strict';
 
 // ─── CONSTANTS ───────────────────────────────────────────────────────────────
-const VERSION        = '3.1.1';
+const VERSION        = '3.1.2';
 const API            = 'https://discord.com/api/v10';
 const DISCORD_EPOCH  = 1420070400000n;
 const COMMUNITY      = 'https://discord.com/invite/gGXJVSyF8W';
@@ -1586,17 +1586,16 @@ addStyle(`
 }
 .dp2-hdr-title { color:#efe7d8; font-size:15px; font-weight:900; letter-spacing:1.4px; line-height:1.2; font-family:'Courier New',monospace; text-shadow:0 0 10px rgba(190,70,60,.35); }
 .dp2-hdr-sub { color:#b08a6a; font-size:10px; font-weight:900; letter-spacing:2.4px; margin-top:2px; text-transform:uppercase; font-family:'Courier New',monospace; }
-.dp2-drag-dot { color:rgba(215,208,194,.7); font-size:22px; cursor:move; }
-
-.dp2-win-btns { display:flex; gap:5px; align-items:center; }
-.dp2-win-btn {
-  width:11px; height:11px; border-radius:50%;
-  border:none; cursor:pointer; padding:0;
-  transition:filter .15s;
+.dp2-close-btn {
+  width:28px; height:28px; border-radius:6px;
+  border:1px solid rgba(215,208,194,.18);
+  background:rgba(0,0,0,.25); color:#efe7d8;
+  font:900 18px/1 'Courier New',monospace;
+  cursor:pointer; padding:0;
+  display:flex; align-items:center; justify-content:center;
+  transition:background .15s, border-color .15s, color .15s;
 }
-.dp2-win-btn:hover { filter:brightness(1.4); }
-.dp2-win-btn.close    { background:#a83a32; }
-.dp2-win-btn.minimize { background:#252525; }
+.dp2-close-btn:hover { background:rgba(168,58,50,.45); border-color:rgba(215,208,194,.35); color:#fff; }
 
 /* ── Stat pills ───────────────────────────────────────────── */
 .dp2-pills {
@@ -1614,16 +1613,20 @@ addStyle(`
 
 /* ── Tabs ─────────────────────────────────────────────────── */
 .dp2-tabs {
-  display:flex; gap:0; padding:0 14px;
+  display:flex; gap:0; padding:0 8px;
   background:rgba(0,0,0,.14); border-bottom:1px solid rgba(215,208,194,.07);
-  flex:0 0 auto; overflow-x:auto;
-  scrollbar-width:none;
+  flex:0 0 auto; overflow-x:auto; overflow-y:hidden;
+  scrollbar-width:thin; scrollbar-color:rgba(196,150,120,.45) transparent;
+  -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain;
 }
-.dp2-tabs::-webkit-scrollbar { display:none; }
+.dp2-tabs::-webkit-scrollbar { height:4px; }
+.dp2-tabs::-webkit-scrollbar-thumb { background:rgba(196,150,120,.45); border-radius:999px; }
+.dp2-tabs::-webkit-scrollbar-track { background:transparent; }
 .dp2-tab {
-  padding:9px 10px 8px; font-size:11px; font-weight:800;
+  flex:0 0 auto;
+  padding:9px 7px 8px; font-size:10.5px; font-weight:800;
   color:rgba(215,208,194,.35); cursor:pointer; white-space:nowrap;
-  border-bottom:2px solid transparent; letter-spacing:.2px;
+  border-bottom:2px solid transparent; letter-spacing:.1px;
   transition:color .15s, border-color .15s;
 }
 .dp2-tab:hover { color:rgba(215,208,194,.65); }
@@ -1970,13 +1973,7 @@ function buildPanel() {
           <div class="dp2-hdr-sub">ESCAPE BIG BROTHER</div>
         </div>
       </div>
-      <div style="display:flex;align-items:center;gap:8px">
-        <span class="dp2-drag-dot">⋮</span>
-        <div class="dp2-win-btns">
-          <button class="dp2-win-btn minimize" id="dp2-min"></button>
-          <button class="dp2-win-btn close"    id="dp2-close"></button>
-        </div>
-      </div>
+      <button type="button" class="dp2-close-btn" id="dp2-close" aria-label="Close" title="Close">×</button>
     </div>
 
     <!-- Stats pills -->
@@ -2344,6 +2341,7 @@ function wire(panel, tog) {
   panel.style.transform = `translate3d(${cx}px,${cy}px,0)`;
 
   hdr.addEventListener('pointerdown', e => {
+    if (e.target.closest?.('button')) return;
     drag = true;
     panel.classList.add('dp2-dragging');
     const r = panel.getBoundingClientRect();
@@ -2439,22 +2437,24 @@ function wire(panel, tog) {
   });
 
   panel.querySelector('#dp2-close').onclick = () => setVisible(false);
-  panel.querySelector('#dp2-min').onclick = () => {
-    const b = panel.querySelector('.dp2-body');
-    const f = panel.querySelector('.dp2-foot');
-    const p = panel.querySelector('.dp2-pills');
-    const t = panel.querySelector('.dp2-tabs');
-    const hidden = b.style.display === 'none';
-    [b, f, p, t].forEach(el => { if (el) el.style.display = hidden ? '' : 'none'; });
-  };
 
-  // Tabs
+  // Tabs (scrollable horizontally with wheel/trackpad or scrollbar)
+  const tabsEl = panel.querySelector('.dp2-tabs');
+  tabsEl.addEventListener('wheel', e => {
+    if (tabsEl.scrollWidth <= tabsEl.clientWidth) return;
+    const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+    if (!delta) return;
+    const previous = tabsEl.scrollLeft;
+    tabsEl.scrollLeft += delta;
+    if (tabsEl.scrollLeft !== previous) e.preventDefault();
+  }, { passive: false });
   panel.querySelectorAll('.dp2-tab').forEach(tab => {
     tab.onclick = () => {
       panel.querySelectorAll('.dp2-tab').forEach(t => t.classList.remove('active'));
       panel.querySelectorAll('.dp2-pane').forEach(p => p.classList.remove('active'));
       tab.classList.add('active');
       panel.querySelector(`#dp2-pane-${tab.dataset.tab}`).classList.add('active');
+      try { tab.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (_) {}
       if (tab.dataset.tab === 'token') {
         const token = S.token || grabToken();
         if (token) {
