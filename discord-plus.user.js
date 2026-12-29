@@ -1,40 +1,40 @@
 // ==UserScript==
-// @name               Discord Plus+ V1 — Bulk Delete, Msg Logger, Ghost Ping & Export
-// @name:vi            Discord Plus+ V1 — Xóa tin nhắn hàng loạt, theo dõi xóa, ghost ping & xuất file
-// @name:zh-CN         Discord Plus+ V1 — 批量删消息、消息记录、Ghost Ping 检测与导出
-// @name:zh-TW         Discord Plus+ V1 — 批量刪訊息、訊息記錄、Ghost Ping 偵測與匯出
-// @name:ru            Discord Plus+ V1 — Массовое удаление, логгер сообщений, Ghost Ping и экспорт
-// @name:ja            Discord Plus+ V1 — 一括削除・メッセージログ・Ghost Ping 検出・エクスポート
-// @name:ko            Discord Plus+ V1 — 대량 삭제, 메시지 로거, Ghost Ping 감지 및 내보내기
-// @name:es            Discord Plus+ V1 — Borrado masivo, registro de mensajes, Ghost Ping y exportación
-// @name:pt-BR         Discord Plus+ V1 — Exclusão em massa, logger de mensagens, Ghost Ping e exportação
-// @name:fr            Discord Plus+ V1 — Suppression en masse, journal, Ghost Ping et export
-// @name:de            Discord Plus+ V1 — Massenlöschung, Nachrichten-Logger, Ghost Ping & Export
-// @name:tr            Discord Plus+ V1 — Toplu Silme, Mesaj Kaydedici, Ghost Ping ve Dışa Aktarma
-// @name:id            Discord Plus+ V1 — Hapus Massal, Logger Pesan, Ghost Ping & Ekspor
-// @name:pl            Discord Plus+ V1 — Masowe usuwanie, logger wiadomości, Ghost Ping i eksport
-// @name:th            Discord Plus+ V1 — ลบข้อความจำนวนมาก, บันทึกข้อความ, Ghost Ping และส่งออก
-// @name:ar            Discord Plus+ V1 — الحذف الجماعي, تسجيل الرسائل, Ghost Ping والتصدير
+// @name              Discord Double Plus Good
+// @name:vi           Discord Double Plus Good
+// @name:zh-CN        Discord Double Plus Good
+// @name:zh-TW        Discord Double Plus Good
+// @name:ru           Discord Double Plus Good
+// @name:ja           Discord Double Plus Good
+// @name:ko           Discord Double Plus Good
+// @name:es           Discord Double Plus Good
+// @name:pt-BR        Discord Double Plus Good
+// @name:fr           Discord Double Plus Good
+// @name:de           Discord Double Plus Good
+// @name:tr           Discord Double Plus Good
+// @name:id           Discord Double Plus Good
+// @name:pl           Discord Double Plus Good
+// @name:th           Discord Double Plus Good
+// @name:ar           Discord Double Plus Good
 
-// @description        🗑 Bulk delete YOUR messages in any channel or DM using Discord API v10 (smart rate-limit, retry, date/content filters). 👁 Log deleted messages in real-time. 👻 Auto-detect ghost pings with toast alerts. 📦 Export channel history to HTML/JSON/TXT. 🔑 Automatic token capture + account info. All-in-one Discord web toolkit — no data leaves your browser.
-// @description:vi     🗑 Xóa hàng loạt TIN NHẮN CỦA BẠN trong bất kỳ kênh hoặc DM nào bằng Discord API v10 (giới hạn tốc độ thông minh, thử lại, bộ lọc ngày/nội dung). 👁 Ghi lại tin nhắn bị xóa theo thời gian thực. 👻 Tự động phát hiện ghost ping với thông báo. 📦 Xuất lịch sử kênh sang HTML/JSON/TXT. 🔑 Phát hiện token một cú nhấp + thông tin tài khoản. Bộ công cụ Discord web all-in-one — không có dữ liệu rời khỏi trình duyệt của bạn.
-// @description:zh-CN  🗑 使用 Discord API v10 批量删除任意频道或私聊中的消息（智能限速、重试、日期/内容过滤）。👁 实时记录被删消息。👻 自动检测 Ghost Ping 并弹出提示。📦 将频道历史导出为 HTML/JSON/TXT。🔑 一键获取 Token + 账户信息。全能 Discord 工具包——数据不离开您的浏览器。
-// @description:ru     🗑 Массовое удаление ВАШИХ сообщений в любом канале или ЛС через Discord API v10 (умный rate-limit, повторные попытки, фильтры по дате и содержимому). 👁 Логирование удалённых сообщений в реальном времени. 👻 Автодетект ghost ping с уведомлениями. 📦 Экспорт истории канала в HTML/JSON/TXT. 🔑 Автоопределение токена + информация об аккаунте.
-// @description:ja     🗑 Discord API v10でチャンネルまたはDM内のメッセージを一括削除（スマートなレートリミット・リトライ・日付/内容フィルタ）。👁 削除されたメッセージをリアルタイムで記録。👻 Ghost Pingを自動検出しトースト通知。📦 チャンネル履歴をHTML/JSON/TXTへエクスポート。🔑 ワンクリックでトークン取得＆アカウント情報表示。
-// @description:ko     🗑 Discord API v10으로 채널/DM에서 메시지 대량 삭제(스마트 rate-limit, 재시도, 날짜/내용 필터). 👁 삭제된 메시지 실시간 기록. 👻 Ghost Ping 자동 감지 + 토스트 알림. 📦 채널 기록을 HTML/JSON/TXT로 내보내기. 🔑 원클릭 토큰 감지 + 계정 정보.
-// @description:zh-TW  🗑 使用 Discord API v10 批量刪除任意頻道或私聊中的訊息（智慧限速、重試、日期/內容過濾）。👁 即時記錄被刪訊息。👻 自動偵測 Ghost Ping 並彈出提示。📦 將頻道歷史匯出為 HTML/JSON/TXT。🔑 一鍵獲取 Token + 帳戶資訊。全能 Discord 工具包——資料不離開您的瀏覽器。
-// @description:es     🗑 Elimina en masa TUS mensajes en cualquier canal o DM con Discord API v10 (límite de velocidad inteligente, reintentos, filtros de fecha/contenido). 👁 Registra mensajes eliminados en tiempo real. 👻 Detecta automáticamente ghost pings con alertas. 📦 Exporta el historial del canal a HTML/JSON/TXT. 🔑 Detector de token con un clic + info de cuenta. Cero datos salen de tu navegador.
-// @description:pt-BR  🗑 Exclua em massa SUAS mensagens em qualquer canal ou DM via Discord API v10 (rate-limit inteligente, tentativas, filtros de data/conteúdo). 👁 Registre mensagens deletadas em tempo real. 👻 Detecte automaticamente ghost pings com alertas. 📦 Exporte o histórico do canal para HTML/JSON/TXT. 🔑 Detector de token com um clique + info da conta. Nenhum dado sai do seu navegador.
-// @description:fr     🗑 Supprimez en masse VOS messages dans n'importe quel salon ou DM via Discord API v10 (rate-limit intelligent, nouvelles tentatives, filtres date/contenu). 👁 Enregistrez les messages supprimés en temps réel. 👻 Détectez automatiquement les ghost pings. 📦 Exportez l'historique du salon en HTML/JSON/TXT. 🔑 Détection de token en un clic + infos du compte. Aucune donnée ne quitte votre navigateur.
-// @description:de     🗑 Massenlöschung DEINER Nachrichten in jedem Kanal oder DM via Discord API v10 (intelligentes Rate-Limit, Wiederholungen, Datum-/Inhaltsfilter). 👁 Gelöschte Nachrichten in Echtzeit protokollieren. 👻 Ghost Pings automatisch erkennen mit Benachrichtigung. 📦 Kanalverlauf als HTML/JSON/TXT exportieren. 🔑 Ein-Klick-Token-Erkennung + Kontoinformationen. Keine Daten verlassen Ihren Browser.
-// @description:tr     🗑 Discord API v10 ile herhangi bir kanal veya DM'deki MESAJLARINIZI toplu silin (akıllı rate-limit, yeniden deneme, tarih/içerik filtreleri). 👁 Silinen mesajları gerçek zamanlı kaydedin. 👻 Ghost ping'leri otomatik tespit edin. 📦 Kanal geçmişini HTML/JSON/TXT olarak dışa aktarın. 🔑 Tek tıkla token tespiti + hesap bilgisi. Hiçbir veri tarayıcınızdan çıkmaz.
-// @description:id     🗑 Hapus massal PESAN ANDA di channel atau DM mana pun menggunakan Discord API v10 (rate-limit cerdas, percobaan ulang, filter tanggal/konten). 👁 Catat pesan yang dihapus secara real-time. 👻 Deteksi ghost ping otomatis dengan notifikasi. 📦 Ekspor riwayat channel ke HTML/JSON/TXT. 🔑 Deteksi token satu klik + info akun. Tidak ada data yang keluar dari browser Anda.
-// @description:pl     🗑 Masowe usuwanie TWOICH wiadomości na dowolnym kanale lub DM przez Discord API v10 (inteligentny rate-limit, ponowne próby, filtry daty/treści). 👁 Rejestruj usunięte wiadomości w czasie rzeczywistym. 👻 Automatyczne wykrywanie ghost pingów z powiadomieniami. 📦 Eksportuj historię kanału do HTML/JSON/TXT. 🔑 Wykrywanie tokena jednym kliknięciem + informacje o koncie.
-// @description:th     🗑 ลบข้อความของคุณจำนวนมากในช่องหรือ DM ใดก็ได้โดยใช้ Discord API v10 (จำกัดอัตราอัจฉริยะ ลองใหม่ ตัวกรองวันที่/เนื้อหา) 👁 บันทึกข้อความที่ถูกลบแบบเรียลไทม์ 👻 ตรวจจับ ghost ping อัตโนมัติพร้อมแจ้งเตือน 📦 ส่งออกประวัติช่องเป็น HTML/JSON/TXT 🔑 ตรวจจับ token คลิกเดียว + ข้อมูลบัญชี ไม่มีข้อมูลออกจากเบราว์เซอร์ของคุณ
-// @description:ar     🗑 احذف رسائلك بشكل جماعي في أي قناة أو DM باستخدام Discord API v10 (حد معدل ذكي، إعادة المحاولة، فلاتر التاريخ/المحتوى). 👁 سجّل الرسائل المحذوفة في الوقت الفعلي. 👻 اكتشف Ghost Ping تلقائيًا مع إشعارات. 📦 صدّر تاريخ القناة بصيغة HTML/JSON/TXT. 🔑 كشف التوكن بنقرة واحدة + معلومات الحساب. لا تغادر أي بيانات متصفحك.
+// @description       Bulk delete all of your messages in any channel or DM (smart rate-limit, jitter, retry, date/content filters). Log deleted messages in real-time. Track all ghost pings. Export channel history to HTML/JSON/TXT. All-in-One Discord web toolkit. No data collection or telemetry. Escape Big Brother!
+// @description:vi    Xóa hàng loạt tất cả tin nhắn của bạn trong bất kỳ kênh hoặc DM nào (giới hạn tốc độ thông minh, jitter, thử lại, bộ lọc ngày/nội dung). Ghi lại tin nhắn đã xóa theo thời gian thực. Theo dõi tất cả ghost ping. Xuất lịch sử kênh sang HTML/JSON/TXT. Bộ công cụ web Discord tất-cả-trong-một. Không thu thập dữ liệu hay telemetry. Escape Big Brother!
+// @description:zh-CN 在任意频道或私聊中批量删除你的所有消息（智能限速、抖动、重试、日期/内容过滤）。实时记录已删除消息。追踪所有 Ghost Ping。将频道历史导出为 HTML/JSON/TXT。全能 Discord 网页工具包。无数据收集或遥测。Escape Big Brother!
+// @description:ru    Массовое удаление всех ВАШИХ сообщений в любом канале или ЛС (умный rate-limit, джиттер, повторные попытки, фильтры по дате и содержимому). Логирование удалённых сообщений в реальном времени. Отслеживание всех ghost ping. Экспорт истории канала в HTML/JSON/TXT. Универсальный веб-инструмент для Discord. Без сбора данных и телеметрии. Escape Big Brother!
+// @description:ja    あらゆるチャンネルまたはDMのあなたのメッセージを一括削除（スマートなレートリミット、ジッター、リトライ、日付/内容フィルタ）。削除されたメッセージをリアルタイムで記録。すべてのGhost Pingを追跡。チャンネル履歴をHTML/JSON/TXTへエクスポート。オールインワンDiscordウェブツールキット。データ収集やテレメトリなし。Escape Big Brother!
+// @description:ko    모든 채널 또는 DM에서 내 메시지 전체 삭제(스마트 rate-limit, 지터, 재시도, 날짜/내용 필터). 삭제된 메시지를 실시간으로 기록. 모든 Ghost Ping 추적. 채널 기록을 HTML/JSON/TXT로 내보내기. 올인원 Discord 웹 툴킷. 데이터 수집 또는 텔레메트리 없음. Escape Big Brother!
+// @description:zh-TW 在任意頻道或私聊中批次刪除你的所有訊息（智慧限速、抖動、重試、日期/內容過濾）。即時記錄已刪除訊息。追蹤所有 Ghost Ping。將頻道歷史匯出為 HTML/JSON/TXT。全方位 Discord 網頁工具包。無資料收集或遙測。Escape Big Brother!
+// @description:es    Elimina en masa todos TUS mensajes en cualquier canal o DM (límite de velocidad inteligente, jitter, reintentos, filtros de fecha/contenido). Registra mensajes eliminados en tiempo real. Rastrea todos los ghost pings. Exporta el historial del canal a HTML/JSON/TXT. Kit de herramientas web todo-en-uno para Discord. Sin recolección de datos ni telemetría. ¡Escape Big Brother!
+// @description:pt-BR Exclua em massa TODAS as suas mensagens em qualquer canal ou DM (rate-limit inteligente, jitter, tentativas, filtros de data/conteúdo). Registre mensagens deletadas em tempo real. Rastreie todos os ghost pings. Exporte o histórico do canal para HTML/JSON/TXT. Kit de ferramentas web tudo-em-um para Discord. Sem coleta de dados ou telemetria. Escape Big Brother!
+// @description:fr    Supprimez en masse TOUS vos messages dans n'importe quel salon ou DM (rate-limit intelligent, jitter, nouvelles tentatives, filtres date/contenu). Enregistrez les messages supprimés en temps réel. Suivez tous les ghost pings. Exportez l'historique du salon en HTML/JSON/TXT. Boîte à outils web tout-en-un pour Discord. Aucune collecte de données ni télémétrie. Escape Big Brother !
+// @description:de    Massenlöschung ALLER DEINER Nachrichten in jedem Kanal oder DM (intelligentes Rate-Limit, Jitter, Wiederholungen, Datum-/Inhaltsfilter). Gelöschte Nachrichten in Echtzeit protokollieren. Alle Ghost Pings verfolgen. Kanalverlauf als HTML/JSON/TXT exportieren. All-in-One-Discord-Web-Toolkit. Keine Datenerfassung oder Telemetrie. Escape Big Brother!
+// @description:tr    Herhangi bir kanal veya DM'deki TÜM mesajlarınızı toplu silin (akıllı rate-limit, jitter, yeniden deneme, tarih/içerik filtreleri). Silinen mesajları gerçek zamanlı kaydedin. Tüm ghost ping'leri izleyin. Kanal geçmişini HTML/JSON/TXT olarak dışa aktarın. Hepsi bir arada Discord web araç seti. Veri toplama veya telemetri yok. Escape Big Brother!
+// @description:id    Hapus massal SEMUA pesan Anda di channel atau DM mana pun (rate-limit cerdas, jitter, percobaan ulang, filter tanggal/konten). Catat pesan yang dihapus secara real-time. Lacak semua ghost ping. Ekspor riwayat channel ke HTML/JSON/TXT. Tool web Discord serba-ada. Tanpa pengumpulan data atau telemetri. Escape Big Brother!
+// @description:pl    Masowe usuwanie WSZYSTKICH Twoich wiadomości na dowolnym kanale lub DM (inteligentny rate-limit, jitter, ponowne próby, filtry daty/treści). Rejestruj usunięte wiadomości w czasie rzeczywistym. Śledź wszystkie ghost pingi. Eksportuj historię kanału do HTML/JSON/TXT. Wszechstronny zestaw narzędzi web dla Discord. Brak zbierania danych i telemetrii. Escape Big Brother!
+// @description:th    ลบข้อความทั้งหมดของคุณในช่องหรือ DM ใดก็ได้แบบเป็นกลุ่ม (จำกัดอัตราอัจฉริยะ, jitter, ลองใหม่, ตัวกรองวันที่/เนื้อหา) บันทึกข้อความที่ถูกลบแบบเรียลไทม์ ติดตาม ghost ping ทั้งหมด ส่งออกประวัติช่องเป็น HTML/JSON/TXT ชุดเครื่องมือเว็บ Discord แบบครบจบในตัว ไม่มีการเก็บข้อมูลหรือ telemetry Escape Big Brother!
+// @description:ar    احذف جميع رسائلك بشكل جماعي في أي قناة أو DM (حد معدل ذكي، jitter، إعادة المحاولة، فلاتر التاريخ/المحتوى). سجّل الرسائل المحذوفة في الوقت الفعلي. تتبّع جميع Ghost Pings. صدّر تاريخ القناة بصيغة HTML/JSON/TXT. مجموعة أدوات ويب شاملة لـ Discord. بلا جمع بيانات أو تتبّع. Escape Big Brother!
 
 // @namespace          https://github.com/realrandolph/Discord-Double-Plus-Good
-// @version            3.3.0
+// @version            3.3.1
 // @author             Engram
 // @license            MIT
 
@@ -53,7 +53,7 @@
 'use strict';
 
 // ─── CONSTANTS ───────────────────────────────────────────────────────────────
-const VERSION        = '3.3.0';
+const VERSION        = '3.3.1';
 const API            = 'https://discord.com/api/v10';
 const DISCORD_EPOCH  = 1420070400000n;
 const MAX_RETRIES    = 5;
