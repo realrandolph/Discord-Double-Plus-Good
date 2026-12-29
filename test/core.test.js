@@ -408,6 +408,7 @@ test('bulk deletion paginates the whole channel and deletes only the logged-in a
     channelId: '10',
     userId: 'me',
     strategy: 'history',
+    editBeforeDelete: false,
   });
   assert.equal(result.pages, 2);
   assert.equal(result.scanned, 102);
@@ -462,6 +463,7 @@ test('bulk deletion handles stop requests and partial failures without deleting 
     channelId: '10',
     userId: 'me',
     strategy: 'history',
+    editBeforeDelete: false,
     onProgress: event => {
       if (event.type === 'deleted' && event.message.id === '5') stop = true;
     },
@@ -494,6 +496,7 @@ test('bulk deletion handles stop requests and partial failures without deleting 
     channelId: '10',
     userId: 'me',
     strategy: 'history',
+    editBeforeDelete: false,
   });
   assert.equal(continued.stopped, false);
   assert.equal(continued.deleted, 1);
@@ -518,6 +521,7 @@ test('bulk deletion stops immediately on auth, permission and security failures'
       channelId: '10',
       userId: 'me',
       strategy: 'history',
+    editBeforeDelete: false,
     });
     assert.equal(result.stopped, true);
     assert.equal(result.stopReason.kind, kind);
@@ -561,6 +565,7 @@ test('scanning emits page progress even when pages contain no matching messages'
     channelId: '10',
     userId: 'me',
     strategy: 'history',
+    editBeforeDelete: false,
     onProgress: event => events.push({ type: event.type, pages: event.progress.pages, scanned: event.progress.scanned }),
   });
   assert.equal(result.scanned, 100);
@@ -588,6 +593,7 @@ test('bulk deletion applies delete and fetch pacing delays', async () => {
     channelId: '10',
     userId: 'me',
     strategy: 'history',
+    editBeforeDelete: false,
     delayMs: 500,
     jitterMs: 0,
     fetchDelayMs: 300,
@@ -603,6 +609,7 @@ test('bulk deletion stops if fetching messages fails', async () => {
     channelId: '10',
     userId: 'me',
     strategy: 'history',
+    editBeforeDelete: false,
   });
   assert.equal(result.stopped, true);
   assert.equal(result.stopReason.kind, 'auth');
@@ -640,6 +647,7 @@ test('search strategy uses Discord search endpoint, flattens results and deletes
     userId: 'me',
     filters: { content: 'mine' },
     strategy: 'auto',
+    editBeforeDelete: false,
   });
   assert.equal(result.strategy, 'guild-search');
   assert.equal(result.pages, 1);
@@ -687,6 +695,7 @@ test('search strategy pages with max_id and retries 202 with delay', async () =>
     guildId: '20',
     userId: 'me',
     strategy: 'auto',
+    editBeforeDelete: false,
     fetchDelayMs: 100,
     sleepImpl: async ms => { sleeps.push(ms); },
   });
@@ -721,6 +730,7 @@ test('search strategy falls back to history when search endpoint is unavailable'
     channelId: '10',
     userId: 'me',
     strategy: 'auto',
+    editBeforeDelete: false,
     onProgress: event => events.push(event.type),
   });
   assert.equal(result.strategy, 'history');
@@ -743,11 +753,106 @@ test('search strategy does not hide authentication failures behind fallback', as
     guildId: '20',
     userId: 'me',
     strategy: 'auto',
+    editBeforeDelete: false,
   });
   assert.equal(result.strategy, 'guild-search');
   assert.equal(result.stopped, true);
   assert.equal(result.stopReason.kind, 'auth');
   assert.equal(requested.length, 1);
+});
+
+test('bulk deletion edits each message to . before deleting and paces both mutations', async () => {
+  const calls = [];
+  const sleeps = [];
+  const api = {
+    request: async (route, options = {}) => {
+      const method = options.method || 'GET';
+      calls.push({ route, method, body: options.body });
+      if (method === 'PATCH') return { ok: true, status: 200, data: { id: '1', content: '.' } };
+      if (method === 'DELETE') return { ok: true, status: 204, data: null };
+      return {
+        ok: true,
+        status: 200,
+        data: [{ id: '1', channel_id: '10', author: { id: 'me' }, content: 'original', timestamp: '2024-01-01T12:00:00Z' }],
+      };
+    },
+  };
+  const result = await deleteOwnMessagesInChannel({
+    api,
+    channelId: '10',
+    userId: 'me',
+    strategy: 'history',
+    delayMs: 500,
+    jitterMs: 0,
+    sleepImpl: async ms => { sleeps.push(ms); },
+  });
+  assert.equal(result.deleted, 1);
+  assert.equal(result.failed, 0);
+  assert.deepEqual(calls.map(c => c.method), ['GET', 'PATCH', 'DELETE']);
+  assert.equal(calls[1].route, '/channels/10/messages/1');
+  assert.deepEqual(calls[1].body, { content: '.' });
+  assert.equal(calls[2].route, '/channels/10/messages/1');
+  assert.deepEqual(sleeps, [500, 500]);
+});
+
+test('bulk deletion stops before DELETE when edit fails critically', async () => {
+  const calls = [];
+  const api = {
+    request: async (route, options = {}) => {
+      const method = options.method || 'GET';
+      calls.push({ route, method });
+      if (method === 'PATCH') return { ok: false, status: 403, kind: 'permission', error: 'Missing Permissions' };
+      if (method === 'DELETE') return { ok: true, status: 204, data: null };
+      return {
+        ok: true,
+        status: 200,
+        data: [{ id: '1', channel_id: '10', author: { id: 'me' }, content: 'original', timestamp: '2024-01-01T12:00:00Z' }],
+      };
+    },
+  };
+  const result = await deleteOwnMessagesInChannel({
+    api,
+    channelId: '10',
+    userId: 'me',
+    strategy: 'history',
+  });
+  assert.equal(result.deleted, 0);
+  assert.equal(result.failed, 1);
+  assert.equal(result.stopped, true);
+  assert.equal(result.stopReason.kind, 'permission');
+  assert.deepEqual(calls.map(c => c.method), ['GET', 'PATCH']);
+});
+
+test('non-critical edit failure logs a warning and still deletes, while already-dot content skips PATCH', async () => {
+  const events = [];
+  const calls = [];
+  const api = {
+    request: async (route, options = {}) => {
+      const method = options.method || 'GET';
+      calls.push({ route, method });
+      if (method === 'PATCH') return { ok: false, status: 400, kind: 'request', error: 'Cannot edit' };
+      if (method === 'DELETE') return { ok: true, status: 204, data: null };
+      return {
+        ok: true,
+        status: 200,
+        data: [
+          { id: '1', channel_id: '10', author: { id: 'me' }, content: 'original', timestamp: '2024-01-01T12:00:00Z' },
+          { id: '2', channel_id: '10', author: { id: 'me' }, content: '.', timestamp: '2024-01-01T11:00:00Z' },
+        ],
+      };
+    },
+  };
+  const result = await deleteOwnMessagesInChannel({
+    api,
+    channelId: '10',
+    userId: 'me',
+    strategy: 'history',
+    onProgress: event => events.push(event.type),
+  });
+  assert.equal(result.deleted, 2);
+  assert.equal(result.failed, 0);
+  assert.ok(events.includes('edit-failed'));
+  assert.deepEqual(calls.map(c => c.method), ['GET', 'PATCH', 'DELETE', 'DELETE']);
 });
 
 test('CSV parser handles BOM, quotes, escaped quotes, commas and newlines', () => {
@@ -850,5 +955,6 @@ test('userscript metadata preserves full feature UI, rate controls, auto capture
   assert.doesNotMatch(source, /id="dp2-min"/);
   assert.doesNotMatch(source, /dp2-drag-dot/);
   assert.match(source, /tabsEl\.addEventListener\('wheel'/);
+  assert.match(source, /id="chk-edit"/);
   assert.match(source, /\.dp2-tabs::-webkit-scrollbar \{ height:4px; \}/);
 });

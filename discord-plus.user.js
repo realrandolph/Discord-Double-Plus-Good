@@ -34,7 +34,7 @@
 // @description:ar     🗑 احذف رسائلك بشكل جماعي في أي قناة أو DM باستخدام Discord API v10 (حد معدل ذكي، إعادة المحاولة، فلاتر التاريخ/المحتوى). 👁 سجّل الرسائل المحذوفة في الوقت الفعلي. 👻 اكتشف Ghost Ping تلقائيًا مع إشعارات. 📦 صدّر تاريخ القناة بصيغة HTML/JSON/TXT. 🔑 كشف التوكن بنقرة واحدة + معلومات الحساب. لا تغادر أي بيانات متصفحك.
 
 // @namespace          https://github.com/realrandolph/Discord-Double-Plus-Good
-// @version            3.1.2
+// @version            3.2.0
 // @author             Engram
 // @license            MIT
 // @homepageURL        https://discord.com/invite/gGXJVSyF8W
@@ -55,7 +55,7 @@
 'use strict';
 
 // ─── CONSTANTS ───────────────────────────────────────────────────────────────
-const VERSION        = '3.1.2';
+const VERSION        = '3.2.0';
 const API            = 'https://discord.com/api/v10';
 const DISCORD_EPOCH  = 1420070400000n;
 const COMMUNITY      = 'https://discord.com/invite/gGXJVSyF8W';
@@ -722,12 +722,14 @@ async function deleteMessageBatch({
   result,
   delayMs = 0,
   jitterMs = 0,
+  editBeforeDelete = true,
   sleepImpl = sleep,
   onProgress,
   shouldStop,
 }) {
   const isStopped = () => typeof shouldStop === 'function' && shouldStop();
   const nextDelay = () => applyJitter(delayMs, jitterMs);
+  const messagePath = message => `/channels/${encodeURIComponent(channelId)}/messages/${encodeURIComponent(message.id)}`;
 
   for (const message of messages) {
     if (isStopped()) {
@@ -736,10 +738,40 @@ async function deleteMessageBatch({
       return false;
     }
     result.attempted++;
-    const del = await api.request(
-      `/channels/${encodeURIComponent(channelId)}/messages/${encodeURIComponent(message.id)}`,
-      { method: 'DELETE' },
-    );
+
+    if (editBeforeDelete && String(message.content ?? '') !== '.') {
+      const edit = await api.request(messagePath(message), {
+        method: 'PATCH',
+        body: { content: '.' },
+      });
+      if (edit.ok) {
+        if (onProgress) onProgress({ type: 'edited', message, progress: result });
+        const wait = nextDelay();
+        if (wait > 0) await sleepImpl(wait);
+      } else {
+        if (DELETE_STOP_KINDS.has(edit.kind)) {
+          result.failed++;
+          result.failures.push({ id: message.id, kind: edit.kind, status: edit.status, error: edit.error, phase: 'edit' });
+          if (onProgress) onProgress({ type: 'failed', message, result: edit, progress: result });
+          result.stopped = true;
+          result.stopReason = { kind: edit.kind, status: edit.status, error: edit.error };
+          return false;
+        }
+        if (Number(edit.status) === 404) {
+          result.failed++;
+          result.failures.push({ id: message.id, kind: edit.kind, status: edit.status, error: edit.error, phase: 'edit' });
+          if (onProgress) onProgress({ type: 'failed', message, result: edit, progress: result });
+          const wait = nextDelay();
+          if (wait > 0) await sleepImpl(wait);
+          continue;
+        }
+        if (onProgress) onProgress({ type: 'edit-failed', message, result: edit, progress: result });
+        const wait = nextDelay();
+        if (wait > 0) await sleepImpl(wait);
+      }
+    }
+
+    const del = await api.request(messagePath(message), { method: 'DELETE' });
     if (del.ok) {
       result.deleted++;
       if (onProgress) onProgress({ type: 'deleted', message, progress: result });
@@ -748,7 +780,7 @@ async function deleteMessageBatch({
       continue;
     }
     result.failed++;
-    result.failures.push({ id: message.id, kind: del.kind, status: del.status, error: del.error });
+    result.failures.push({ id: message.id, kind: del.kind, status: del.status, error: del.error, phase: 'delete' });
     if (onProgress) onProgress({ type: 'failed', message, result: del, progress: result });
     if (DELETE_STOP_KINDS.has(del.kind)) {
       result.stopped = true;
@@ -769,6 +801,7 @@ async function searchAndDeleteOwnMessages({
   filters,
   delayMs,
   jitterMs,
+  editBeforeDelete,
   searchDelayMs,
   sleepImpl,
   onProgress,
@@ -839,6 +872,7 @@ async function searchAndDeleteOwnMessages({
       result,
       delayMs,
       jitterMs,
+      editBeforeDelete,
       sleepImpl,
       onProgress,
       shouldStop,
@@ -862,6 +896,7 @@ async function historyAndDeleteOwnMessages({
   filters,
   delayMs,
   jitterMs,
+  editBeforeDelete,
   fetchDelayMs,
   sleepImpl,
   onProgress,
@@ -910,6 +945,7 @@ async function historyAndDeleteOwnMessages({
       result,
       delayMs,
       jitterMs,
+      editBeforeDelete,
       sleepImpl,
       onProgress,
       shouldStop,
@@ -930,6 +966,7 @@ async function deleteOwnMessagesInChannel({
   filters = {},
   delayMs = 0,
   jitterMs = 0,
+  editBeforeDelete = true,
   fetchDelayMs = 0,
   searchDelayMs = null,
   strategy = 'auto',
@@ -960,6 +997,7 @@ async function deleteOwnMessagesInChannel({
       filters,
       delayMs,
       jitterMs,
+      editBeforeDelete,
       searchDelayMs: searchDelayMs ?? fetchDelayMs,
       sleepImpl,
       onProgress,
@@ -978,6 +1016,7 @@ async function deleteOwnMessagesInChannel({
     filters,
     delayMs,
     jitterMs,
+    editBeforeDelete,
     fetchDelayMs,
     sleepImpl,
     onProgress,
@@ -1027,6 +1066,7 @@ async function runDelete(opts) {
       },
       delayMs: opts.delayMs,
       jitterMs: 250,
+      editBeforeDelete: opts.editBeforeDelete !== false,
       fetchDelayMs: opts.fetchDelayMs || 0,
       searchDelayMs: opts.fetchDelayMs || 0,
       shouldStop: () => S.delStopped,
@@ -1042,6 +1082,10 @@ async function runDelete(opts) {
         if (event.type === 'page') {
           const mode = p?.strategy && String(p.strategy).includes('search') ? 'Search' : 'History';
           appendLog(`${mode} page ${p.pages}: scanned ${p.scanned}, ${p.ownFound} matching, ${p.deleted} deleted`, 'info');
+        } else if (event.type === 'edited') {
+          appendLog(`✎ Edited ${event.message.id} to '.'`, 'info');
+        } else if (event.type === 'edit-failed') {
+          appendLog(`⚠ Could not edit ${event.message.id} (${event.result.kind}): ${event.result.error}; trying delete`, 'warn');
         } else if (event.type === 'deleted') {
           appendLog(`✓ ${event.message.id}`, 'ok');
         } else if (event.type === 'failed') {
@@ -2046,6 +2090,7 @@ function buildPanel() {
             <div class="dp2-chk" id="chk-file"><div class="dp2-chk-box"></div><span class="dp2-chk-lbl">Has File</span></div>
             <div class="dp2-chk" id="chk-nsfw"><div class="dp2-chk-box"></div><span class="dp2-chk-lbl">NSFW</span></div>
             <div class="dp2-chk" id="chk-pin"><div class="dp2-chk-box"></div><span class="dp2-chk-lbl">Pinned</span></div>
+            <div class="dp2-chk on" id="chk-edit"><div class="dp2-chk-box"></div><span class="dp2-chk-lbl">Edit to '.' first</span></div>
           </div>
         </div>
 
@@ -2513,7 +2558,7 @@ function wire(panel, tog) {
     if (S.delRunning) return;
     ['#dp2-token', '#dp2-channel', '#dp2-guild', '#dp2-author', '#dp2-content', '#dp2-from', '#dp2-to']
       .forEach(s => { const el = panel.querySelector(s); if (el) el.value = ''; });
-    panel.querySelectorAll('.dp2-chk').forEach(c => c.classList.remove('on'));
+    panel.querySelectorAll('.dp2-chk').forEach(c => c.classList.toggle('on', c.id === 'chk-edit'));
     panel.querySelector('#dp2-log').innerHTML = '';
     setStatus('');
     S.token = null;
@@ -2547,6 +2592,7 @@ function wire(panel, tog) {
         hasFile: panel.querySelector('#chk-file').classList.contains('on'),
         nsfw: panel.querySelector('#chk-nsfw').classList.contains('on'),
         pinned: panel.querySelector('#chk-pin').classList.contains('on'),
+        editBeforeDelete: panel.querySelector('#chk-edit').classList.contains('on'),
         delayMs: parseInt(slider.value, 10) || 0,
         fetchDelayMs: parseInt(fetchSlider.value, 10) || 0,
       });

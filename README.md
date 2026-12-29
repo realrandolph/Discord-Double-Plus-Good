@@ -15,7 +15,10 @@ step is required.
   all paced operations (deletes, search/history/export page requests, 429
   retries and pre-emptive cooldowns), rate-limit header handling, 429 retry
   buffering, 202 search-index warm-up retries, explicit success/failure
-  logging, Scanned/Deleted/Failed counters and Stop control.
+  logging, Scanned/Deleted/Failed counters and Stop control. By default each
+  message is first edited down to the single character `.` and then deleted;
+  both mutations use the same pacing/jitter and the option can be toggled in
+  the Delete tab.
 - **Logger tab:** captures messages removed from the Discord DOM in real time
   (500-message buffer) with JSON export.
 - **Ghost tab:** detects deleted messages containing @mentions and shows toast
