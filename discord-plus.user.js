@@ -34,7 +34,7 @@
 // @description:ar     🗑 احذف رسائلك بشكل جماعي في أي قناة أو DM باستخدام Discord API v10 (حد معدل ذكي، إعادة المحاولة، فلاتر التاريخ/المحتوى). 👁 سجّل الرسائل المحذوفة في الوقت الفعلي. 👻 اكتشف Ghost Ping تلقائيًا مع إشعارات. 📦 صدّر تاريخ القناة بصيغة HTML/JSON/TXT. 🔑 كشف التوكن بنقرة واحدة + معلومات الحساب. لا تغادر أي بيانات متصفحك.
 
 // @namespace          https://github.com/realrandolph/Discord-Double-Plus-Good
-// @version            3.2.4
+// @version            3.2.5
 // @author             Engram
 // @license            MIT
 // @homepageURL        https://discord.com/invite/gGXJVSyF8W
@@ -55,7 +55,7 @@
 'use strict';
 
 // ─── CONSTANTS ───────────────────────────────────────────────────────────────
-const VERSION        = '3.2.4';
+const VERSION        = '3.2.5';
 const API            = 'https://discord.com/api/v10';
 const DISCORD_EPOCH  = 1420070400000n;
 const COMMUNITY      = 'https://discord.com/invite/gGXJVSyF8W';
@@ -2008,6 +2008,26 @@ addStyle(`
   font-size:10.5px; font-weight:700;
   color:rgba(184,148,68,.75); line-height:1.5;
 }
+.dp2-export-token-status {
+  position:relative; display:inline-flex; align-items:center; justify-content:center;
+  width:28px; height:28px; border-radius:7px; cursor:default;
+  border:1px solid transparent; margin-top:2px;
+}
+.dp2-export-token-status.ok { color:#7d9b6f; border-color:rgba(125,155,111,.38); background:rgba(125,155,111,.10); }
+.dp2-export-token-status.missing { color:#d18b3f; border-color:rgba(209,139,63,.42); background:rgba(209,139,63,.10); }
+.dp2-token-icon { display:flex; align-items:center; justify-content:center; line-height:0; }
+.dp2-export-token-status[data-tooltip]:hover::after,
+.dp2-export-token-status[data-tooltip]:focus-visible::after {
+  content:attr(data-tooltip);
+  position:absolute; right:0; bottom:calc(100% + 8px);
+  width:max-content; max-width:230px;
+  background:#111214; color:#d7d0c2;
+  border:1px solid rgba(215,208,194,.18); border-radius:6px;
+  padding:6px 8px; font-size:10.5px; font-weight:700; line-height:1.4;
+  white-space:normal; text-align:left;
+  box-shadow:0 8px 24px rgba(0,0,0,.45);
+  z-index:10; pointer-events:none;
+}
 
 /* ── Message lists ────────────────────────────────────────── */
 .dp2-list {
@@ -2288,7 +2308,9 @@ function buildPanel() {
               <input class="dp2-input" id="dp2-exp-lim" type="number" value="500" min="1" max="10000">
             </div>
           </div>
-          <div class="dp2-warn" id="dp2-exp-warn">Waiting for automatic session token capture…</div>
+          <div class="dp2-export-token-status missing" id="dp2-exp-token-status" role="status" aria-live="polite" tabindex="0">
+            <span class="dp2-token-icon" id="dp2-exp-token-icon" aria-hidden="true"></span>
+          </div>
         </div>
         <div class="dp2-log" id="dp2-exp-log"></div>
         <div class="dp2-btn-row">
@@ -2447,19 +2469,24 @@ async function loadAccountInfo({ silent = false } = {}) {
 }
 
 function updateExportTokenHint() {
-  const el = document.getElementById('dp2-exp-warn');
-  if (!el) return;
+  const el = document.getElementById('dp2-exp-token-status');
+  const icon = document.getElementById('dp2-exp-token-icon');
+  if (!el || !icon) return;
   const token = (document.getElementById('dp2-token')?.value.trim()) || S.token || (C && C.token) || '';
   if (token) {
-    el.textContent = '✓ Session token captured automatically — ready to export.';
-    el.style.color = '#7d9b6f';
-    el.style.borderColor = 'rgba(125,155,111,.35)';
-    el.style.background = 'rgba(125,155,111,.08)';
+    el.classList.remove('missing');
+    el.classList.add('ok');
+    icon.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 12 10 18 20 6"/></svg>';
+    const tip = 'Session token captured automatically.';
+    el.dataset.tooltip = tip;
+    el.setAttribute('aria-label', tip);
   } else {
-    el.textContent = 'Token not captured yet — wait a moment or set it in the Delete tab.';
-    el.style.color = '';
-    el.style.borderColor = '';
-    el.style.background = '';
+    el.classList.remove('ok');
+    el.classList.add('missing');
+    icon.innerHTML = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 L22 20 H2 Z"/><line x1="12" y1="9" x2="12" y2="14"/><circle cx="12" cy="17" r="1" fill="currentColor" stroke="none"/></svg>';
+    const tip = 'No session token captured yet. Wait a moment for automatic capture, or set it in the Delete tab.';
+    el.dataset.tooltip = tip;
+    el.setAttribute('aria-label', tip);
   }
 }
 

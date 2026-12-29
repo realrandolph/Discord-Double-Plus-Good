@@ -1019,9 +1019,11 @@ test('userscript metadata preserves full feature UI, rate controls, auto capture
   assert.doesNotMatch(source, /dp2-drag-dot/);
   assert.match(source, /tabsEl\.addEventListener\('wheel'/);
   assert.match(source, /id="chk-edit"/);
-  assert.match(source, /id="dp2-exp-warn"/);
+  assert.match(source, /id="dp2-exp-token-status"/);
   assert.match(source, /updateExportTokenHint/);
+  assert.match(source, /dataset\.tooltip/);
   assert.match(source, /expChIn\.value = autoCh/);
   assert.doesNotMatch(source, /Token must be set in the Delete tab first/);
+  assert.doesNotMatch(source, /Session token captured automatically — ready to export/);
   assert.match(source, /\.dp2-tabs::-webkit-scrollbar \{ height:4px; \}/);
 });
