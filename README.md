@@ -22,10 +22,10 @@ step is required.
   the Delete tab.
 - **Logger tab:** captures messages removed from the Discord DOM in real time
   (500-message buffer) with JSON export.
-- **Ghost tab:** detects actual deleted messages that mention the current
-  account (or `@everyone`/`@here`) and shows toast alerts with a tracked list.
-  Ignores plain-text/email @ matches, other users' mentions, edits/DOM
-  re-renders and channel-navigation removals.
+- **Ghost tab:** detects actual deleted messages containing any real Discord
+  mention—users, roles, `@everyone` or `@here`, regardless of target—and shows
+  toast alerts with a deduplicated tracked list. Ignores plain-text/email @
+  matches, edits/DOM re-renders and channel-navigation removals.
 - **Export tab:** exports channel history to HTML, JSON or TXT with configurable
   message limit.
 - **Token tab:** automatic session token capture when the interface opens

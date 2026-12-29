@@ -34,7 +34,7 @@
 // @description:ar     🗑 احذف رسائلك بشكل جماعي في أي قناة أو DM باستخدام Discord API v10 (حد معدل ذكي، إعادة المحاولة، فلاتر التاريخ/المحتوى). 👁 سجّل الرسائل المحذوفة في الوقت الفعلي. 👻 اكتشف Ghost Ping تلقائيًا مع إشعارات. 📦 صدّر تاريخ القناة بصيغة HTML/JSON/TXT. 🔑 كشف التوكن بنقرة واحدة + معلومات الحساب. لا تغادر أي بيانات متصفحك.
 
 // @namespace          https://github.com/realrandolph/Discord-Double-Plus-Good
-// @version            3.2.2
+// @version            3.2.3
 // @author             Engram
 // @license            MIT
 // @homepageURL        https://discord.com/invite/gGXJVSyF8W
@@ -55,7 +55,7 @@
 'use strict';
 
 // ─── CONSTANTS ───────────────────────────────────────────────────────────────
-const VERSION        = '3.2.2';
+const VERSION        = '3.2.3';
 const API            = 'https://discord.com/api/v10';
 const DISCORD_EPOCH  = 1420070400000n;
 const COMMUNITY      = 'https://discord.com/invite/gGXJVSyF8W';
@@ -1198,33 +1198,24 @@ function extractMentionInfo(msgEl) {
   return { mentionTexts: [...mentionTexts], mentionIds: [...mentionIds] };
 }
 
-function detectGhostPing({ content = '', mentionTexts = [], mentionIds = [], account = null } = {}) {
-  const text = String(content || '');
-  const username = account?.username ? String(account.username).toLowerCase() : '';
-  const userId = account?.id ? String(account.id) : '';
-
-  if (mentionTexts.some(value => /^@(everyone|here)\b/i.test(String(value).trim()))) return true;
-  if (/(?:^|\s)@(everyone|here)\b/i.test(text)) return true;
-  if (userId && mentionIds.map(String).includes(userId)) return true;
-  if (username && mentionTexts.some(value => String(value).trim().toLowerCase() === `@${username}`)) return true;
-  if (username) {
-    const escaped = username.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    if (new RegExp(`(?:^|\\s)@${escaped}(?=\\s|$|[.,!?])`, 'i').test(text)) return true;
-  }
+function detectGhostPing({ content = '', mentionTexts = [], mentionIds = [] } = {}) {
+  // Any real Discord mention element/ID (user, role or @everyone/@here), regardless of target.
+  if (mentionIds.some(value => String(value).trim().length > 0)) return true;
+  if (mentionTexts.some(value => /^@\S/.test(String(value).trim()))) return true;
+  // Boundary-checked fallback for everyone/here when rendered without a mention element.
+  if (/(?:^|\s)@(everyone|here)\b/i.test(String(content || ''))) return true;
   return false;
 }
 
 function startLogger() {
-  const processed = new Map();
-  const markProcessed = key => {
-    const now = Date.now();
-    const last = processed.get(key);
-    if (last && now - last < 5000) return false;
-    processed.set(key, now);
-    if (processed.size > 500) {
-      for (const [entryKey, timestamp] of processed) {
-        if (now - timestamp > 30000) processed.delete(entryKey);
-      }
+  const pending = new Set();
+  const recorded = new Set();
+  const markRecorded = key => {
+    if (recorded.has(key)) return false;
+    recorded.add(key);
+    if (recorded.size > 5000) {
+      const first = recorded.values().next().value;
+      recorded.delete(first);
     }
     return true;
   };
@@ -1244,24 +1235,25 @@ function startLogger() {
           const channelId = parsed.channelId || getChannelId() || location.pathname.split('/').pop();
           const messageId = parsed.messageId || msgEl.id;
           const dedupeKey = `${channelId || ''}:${messageId}`;
-          if (!markProcessed(dedupeKey)) continue;
+          if (pending.has(dedupeKey) || recorded.has(dedupeKey)) continue;
+          pending.add(dedupeKey);
 
           const mentionInfo = extractMentionInfo(msgEl);
-          const account = S.account || (C && C.account) || null;
           const isGhostCandidate = detectGhostPing({
             content,
             mentionTexts: mentionInfo.mentionTexts,
             mentionIds: mentionInfo.mentionIds,
-            account,
           });
           const elementId = msgEl.id;
 
           // Wait briefly so DOM re-renders/edits (node re-added) and channel navigation
           // (different current channel) are not mistaken for deleted messages.
           setTimeout(() => {
+            pending.delete(dedupeKey);
             const currentChannel = getChannelId() || location.pathname.split('/').pop();
             if (channelId && currentChannel && String(channelId) !== String(currentChannel)) return;
             if (elementId && document.getElementById(elementId)) return;
+            if (!markRecorded(dedupeKey)) return;
 
             const entry = { id: elementId, content, author, channel: channelId, time: Date.now() };
             S.deletedLog.unshift(entry);

@@ -895,19 +895,17 @@ test('non-critical edit failure logs a warning and still deletes, while already-
   assert.deepEqual(calls.map(c => c.method), ['GET', 'PATCH', 'DELETE', 'DELETE']);
 });
 
-test('ghost ping detection only targets current-user and everyone/here mentions', () => {
-  const account = { id: '42', username: 'alice' };
-  assert.equal(detectGhostPing({ content: 'hey @alice', account }), true);
-  assert.equal(detectGhostPing({ content: 'hey @alice!', account }), true);
-  assert.equal(detectGhostPing({ content: 'email me at foo@alice.com', account }), false);
-  assert.equal(detectGhostPing({ content: 'hey @alice2', account }), false);
-  assert.equal(detectGhostPing({ content: 'hey @bob', mentionTexts: ['@bob'], account }), false);
-  assert.equal(detectGhostPing({ content: 'hey @bob', mentionTexts: ['@bob'], mentionIds: ['42'], account }), true);
-  assert.equal(detectGhostPing({ content: '', mentionIds: ['42'], account }), true);
-  assert.equal(detectGhostPing({ content: '@everyone watch this', account }), true);
-  assert.equal(detectGhostPing({ content: 'text', mentionTexts: ['@here'], account }), true);
-  assert.equal(detectGhostPing({ content: 'hello @everyone', account: null }), true);
-  assert.equal(detectGhostPing({ content: 'hello @bob', mentionTexts: ['@bob'], account: null }), false);
+test('ghost ping detection records any real mention target without plain-text false positives', () => {
+  assert.equal(detectGhostPing({ content: 'hey @bob', mentionTexts: ['@bob'] }), true);
+  assert.equal(detectGhostPing({ content: '', mentionTexts: ['@role'] }), true);
+  assert.equal(detectGhostPing({ content: '', mentionIds: ['42'] }), true);
+  assert.equal(detectGhostPing({ content: 'text', mentionTexts: ['@here'] }), true);
+  assert.equal(detectGhostPing({ content: '@everyone watch this' }), true);
+  assert.equal(detectGhostPing({ content: 'hello @everyone' }), true);
+  assert.equal(detectGhostPing({ content: 'email me at foo@bar.com' }), false);
+  assert.equal(detectGhostPing({ content: 'hey @bob' }), false);
+  assert.equal(detectGhostPing({ content: 'hey @alice2' }), false);
+  assert.equal(detectGhostPing({ content: '' }), false);
 });
 
 test('message element IDs and removed-node collection work for logger/ghost tracking', () => {
