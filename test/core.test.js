@@ -625,4 +625,7 @@ test('userscript metadata preserves full feature UI, rate controls, auto capture
   assert.match(source, /id="dp2-toast"|showToast/);
   assert.match(source, /MutationObserver/);
   assert.match(source, /TOGGLE_POS_KEY/);
+  assert.match(source, /<div class="dp2-hdr-title">DISCORD\+\+GOOD<\/div>/);
+  assert.match(source, /<div class="dp2-hdr-sub">ESCAPE BIG BROTHER<\/div>/);
+  assert.doesNotMatch(source, /dp2-hdr-title">Discord Plus\+/);
 });
