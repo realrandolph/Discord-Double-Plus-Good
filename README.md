@@ -20,12 +20,14 @@ step is required.
   message is first edited down to the single character `.` and then deleted;
   both mutations use the same pacing/jitter and the option can be toggled in
   the Delete tab.
-- **Logger tab:** captures messages removed from the Discord DOM in real time
-  (500-message buffer) with JSON export.
+- **Logger tab:** captures actually deleted messages in real time (500-message
+  buffer) with JSON export. Verifies DOM removals against server state and
+  ignores re-renders, channel switches and virtualized unmounts.
 - **Ghost tab:** detects actual deleted messages containing any real Discord
   mention—users, roles, `@everyone` or `@here`, regardless of target—and shows
   toast alerts with a deduplicated tracked list. Ignores plain-text/email @
-  matches, edits/DOM re-renders and channel-navigation removals.
+  matches, author data attributes, edits/DOM re-renders, channel-navigation
+  removals and virtualized unmounts.
 - **Export tab:** automatically fills the current channel ID, reflects the
   automatically captured session token status, and exports channel history to
   HTML, JSON or TXT with configurable message limit.

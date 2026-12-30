@@ -23,6 +23,7 @@ const {
   flattenSearchMessages,
   parseMessageElementId,
   collectRemovedMessageElements,
+  extractMentionInfo,
   detectGhostPing,
   matchesMessageFilters,
   increasePacingDelay,
@@ -903,6 +904,20 @@ test('ghost ping detection records any real mention target without plain-text fa
   assert.equal(detectGhostPing({ content: 'hey @bob' }), false);
   assert.equal(detectGhostPing({ content: 'hey @alice2' }), false);
   assert.equal(detectGhostPing({ content: '' }), false);
+});
+
+test('mention extraction is scoped to message content and ignores author/user attributes', () => {
+  const mentionEl = {
+    textContent: '@bob',
+    getAttribute: name => name === 'data-mention-id' ? '99' : null,
+  };
+  const contentEl = { querySelectorAll: () => [mentionEl] };
+  const msgEl = {
+    querySelector: selector => selector.includes('message-content') ? contentEl : null,
+    querySelectorAll: () => [{ textContent: 'author', getAttribute: () => 'author-id' }],
+  };
+  assert.deepEqual(extractMentionInfo(msgEl), { mentionTexts: ['@bob'], mentionIds: ['99'] });
+  assert.deepEqual(extractMentionInfo(null), { mentionTexts: [], mentionIds: [] });
 });
 
 test('message element IDs and removed-node collection work for logger/ghost tracking', () => {
