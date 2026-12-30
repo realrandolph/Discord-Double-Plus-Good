@@ -377,8 +377,9 @@ test('pacing delay callbacks are re-evaluated for each mutation', async () => {
         ok: true,
         status: 200,
         data: [
-          { id: '2', channel_id: '10', author: { id: 'me' }, content: '.', timestamp: '2024-01-01T12:00:00Z' },
-          { id: '1', channel_id: '10', author: { id: 'me' }, content: '.', timestamp: '2024-01-01T11:00:00Z' },
+          { id: '3', channel_id: '10', author: { id: 'me' }, content: '.', timestamp: '2024-01-01T12:00:00Z' },
+          { id: '2', channel_id: '10', author: { id: 'me' }, content: '.', timestamp: '2024-01-01T11:00:00Z' },
+          { id: '1', channel_id: '10', author: { id: 'me' }, content: '.', timestamp: '2024-01-01T10:00:00Z' },
         ],
       };
     },
@@ -393,7 +394,7 @@ test('pacing delay callbacks are re-evaluated for each mutation', async () => {
     jitterMs: 0,
     sleepImpl: async ms => { sleeps.push(ms); },
   });
-  assert.equal(result.deleted, 2);
+  assert.equal(result.deleted, 3);
   assert.deepEqual(sleeps, [100, 200]);
 });
 
@@ -638,7 +639,7 @@ test('bulk deletion applies delete and fetch pacing delays', async () => {
     sleepImpl: async ms => { sleeps.push(ms); },
   });
   assert.equal(result.deleted, 1);
-  assert.deepEqual(sleeps, [500, 300]);
+  assert.deepEqual(sleeps, [300]);
 });
 
 test('bulk deletion stops if fetching messages fails', async () => {
@@ -811,7 +812,10 @@ test('bulk deletion edits each message to . before deleting and paces both mutat
       return {
         ok: true,
         status: 200,
-        data: [{ id: '1', channel_id: '10', author: { id: 'me' }, content: 'original', timestamp: '2024-01-01T12:00:00Z' }],
+        data: [
+          { id: '2', channel_id: '10', author: { id: 'me' }, content: 'original two', timestamp: '2024-01-01T12:00:00Z' },
+          { id: '1', channel_id: '10', author: { id: 'me' }, content: 'original one', timestamp: '2024-01-01T11:00:00Z' },
+        ],
       };
     },
   };
@@ -824,13 +828,15 @@ test('bulk deletion edits each message to . before deleting and paces both mutat
     jitterMs: 0,
     sleepImpl: async ms => { sleeps.push(ms); },
   });
-  assert.equal(result.deleted, 1);
+  assert.equal(result.deleted, 2);
   assert.equal(result.failed, 0);
-  assert.deepEqual(calls.map(c => c.method), ['GET', 'PATCH', 'DELETE']);
-  assert.equal(calls[1].route, '/channels/10/messages/1');
+  assert.deepEqual(calls.map(c => c.method), ['GET', 'PATCH', 'DELETE', 'PATCH', 'DELETE']);
+  assert.equal(calls[1].route, '/channels/10/messages/2');
   assert.deepEqual(calls[1].body, { content: '.' });
-  assert.equal(calls[2].route, '/channels/10/messages/1');
-  assert.deepEqual(sleeps, [500, 500]);
+  assert.equal(calls[2].route, '/channels/10/messages/2');
+  assert.equal(calls[3].route, '/channels/10/messages/1');
+  assert.equal(calls[4].route, '/channels/10/messages/1');
+  assert.deepEqual(sleeps, [500, 500, 500]);
 });
 
 test('bulk deletion stops before DELETE when edit fails critically', async () => {

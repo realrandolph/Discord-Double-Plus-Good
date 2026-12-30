@@ -34,7 +34,7 @@
 // @description:ar    احذف جميع رسائلك بشكل جماعي في أي قناة أو DM (حد معدل ذكي، jitter، إعادة المحاولة، فلاتر التاريخ/المحتوى). سجّل الرسائل المحذوفة في الوقت الفعلي. تتبّع جميع Ghost Pings. صدّر تاريخ القناة بصيغة HTML/JSON/TXT. مجموعة أدوات ويب شاملة لـ Discord. بلا جمع بيانات أو تتبّع. Escape Big Brother!
 
 // @namespace          https://github.com/realrandolph/Discord-Double-Plus-Good
-// @version            3.3.4
+// @version            3.3.5
 // @author             Engram
 // @license            MIT
 
@@ -53,7 +53,7 @@
 'use strict';
 
 // ─── CONSTANTS ───────────────────────────────────────────────────────────────
-const VERSION        = '3.3.4';
+const VERSION        = '3.3.5';
 const API            = 'https://discord.com/api/v10';
 const DISCORD_EPOCH  = 1420070400000n;
 const MAX_RETRIES    = 5;
@@ -737,8 +737,17 @@ async function deleteMessageBatch({
 }) {
   const isStopped = () => typeof shouldStop === 'function' && shouldStop();
   const resolveMs = value => (typeof value === 'function' ? value() : value);
-  const nextDelay = () => applyJitter(resolveMs(delayMs), jitterMs);
   const messagePath = message => `/channels/${encodeURIComponent(channelId)}/messages/${encodeURIComponent(message.id)}`;
+  let lastMutationAt = 0;
+
+  const paceBeforeMutation = async () => {
+    if (!lastMutationAt) return;
+    const targetSpacing = applyJitter(resolveMs(delayMs), jitterMs);
+    const elapsed = Date.now() - lastMutationAt;
+    const wait = Math.max(0, targetSpacing - elapsed);
+    if (wait > 0) await sleepImpl(wait);
+  };
+  const markMutationDone = () => { lastMutationAt = Date.now(); };
 
   for (const message of messages) {
     if (isStopped()) {
@@ -749,38 +758,34 @@ async function deleteMessageBatch({
     result.attempted++;
 
     if (editBeforeDelete && String(message.content ?? '') !== '.') {
+      await paceBeforeMutation();
       const edit = await api.request(messagePath(message), {
         method: 'PATCH',
         body: { content: '.' },
       });
+      markMutationDone();
       if (edit.ok) {
         if (onProgress) onProgress({ type: 'edited', message, progress: result });
-        const wait = nextDelay();
-        if (wait > 0) await sleepImpl(wait);
+      } else if (DELETE_STOP_KINDS.has(edit.kind)) {
+        result.failed++;
+        result.failures.push({ id: message.id, kind: edit.kind, status: edit.status, error: edit.error, phase: 'edit' });
+        if (onProgress) onProgress({ type: 'failed', message, result: edit, progress: result });
+        result.stopped = true;
+        result.stopReason = { kind: edit.kind, status: edit.status, error: edit.error };
+        return false;
+      } else if (Number(edit.status) === 404) {
+        result.failed++;
+        result.failures.push({ id: message.id, kind: edit.kind, status: edit.status, error: edit.error, phase: 'edit' });
+        if (onProgress) onProgress({ type: 'failed', message, result: edit, progress: result });
+        continue;
       } else {
-        if (DELETE_STOP_KINDS.has(edit.kind)) {
-          result.failed++;
-          result.failures.push({ id: message.id, kind: edit.kind, status: edit.status, error: edit.error, phase: 'edit' });
-          if (onProgress) onProgress({ type: 'failed', message, result: edit, progress: result });
-          result.stopped = true;
-          result.stopReason = { kind: edit.kind, status: edit.status, error: edit.error };
-          return false;
-        }
-        if (Number(edit.status) === 404) {
-          result.failed++;
-          result.failures.push({ id: message.id, kind: edit.kind, status: edit.status, error: edit.error, phase: 'edit' });
-          if (onProgress) onProgress({ type: 'failed', message, result: edit, progress: result });
-          const wait = nextDelay();
-          if (wait > 0) await sleepImpl(wait);
-          continue;
-        }
         if (onProgress) onProgress({ type: 'edit-failed', message, result: edit, progress: result });
-        const wait = nextDelay();
-        if (wait > 0) await sleepImpl(wait);
       }
     }
 
+    await paceBeforeMutation();
     const del = await api.request(messagePath(message), { method: 'DELETE' });
+    markMutationDone();
     if (del.ok) {
       result.deleted++;
       if (S?.selfDeletedIds) {
@@ -793,8 +798,6 @@ async function deleteMessageBatch({
         }
       }
       if (onProgress) onProgress({ type: 'deleted', message, progress: result });
-      const wait = nextDelay();
-      if (wait > 0) await sleepImpl(wait);
       continue;
     }
     result.failed++;
@@ -805,8 +808,6 @@ async function deleteMessageBatch({
       result.stopReason = { kind: del.kind, status: del.status, error: del.error };
       return false;
     }
-    const wait = nextDelay();
-    if (wait > 0) await sleepImpl(wait);
   }
   return true;
 }
