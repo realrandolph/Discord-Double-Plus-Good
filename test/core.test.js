@@ -975,7 +975,7 @@ test('userscript metadata preserves full feature UI, rate controls, auto capture
   assert.doesNotMatch(source, /discord\.com\/invite\/gGXJVSyF8W/);
   assert.doesNotMatch(source, /dp2-community-btn/);
   assert.doesNotMatch(source, /Token never leaves your browser/);
-  assert.match(source, /expChIn\.value = autoCh/);
+  assert.match(source, /autoFillField\('dp2-exp-ch', autoCh, 'exportChannel'\)/);
   assert.doesNotMatch(source, /Token must be set in the Delete tab first/);
   assert.doesNotMatch(source, /Session token captured automatically — ready to export/);
   assert.match(source, /\.dp2-tabs::-webkit-scrollbar \{ height:4px; \}/);

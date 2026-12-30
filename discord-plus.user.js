@@ -34,7 +34,7 @@
 // @description:ar    احذف جميع رسائلك بشكل جماعي في أي قناة أو DM (حد معدل ذكي، jitter، إعادة المحاولة، فلاتر التاريخ/المحتوى). سجّل الرسائل المحذوفة في الوقت الفعلي. تتبّع جميع Ghost Pings. صدّر تاريخ القناة بصيغة HTML/JSON/TXT. مجموعة أدوات ويب شاملة لـ Discord. بلا جمع بيانات أو تتبّع. Escape Big Brother!
 
 // @namespace          https://github.com/realrandolph/Discord-Double-Plus-Good
-// @version            3.3.2
+// @version            3.3.4
 // @author             Engram
 // @license            MIT
 
@@ -53,7 +53,7 @@
 'use strict';
 
 // ─── CONSTANTS ───────────────────────────────────────────────────────────────
-const VERSION        = '3.3.2';
+const VERSION        = '3.3.4';
 const API            = 'https://discord.com/api/v10';
 const DISCORD_EPOCH  = 1420070400000n;
 const MAX_RETRIES    = 5;
@@ -78,6 +78,7 @@ const S = {
 };
 
 let C = null;
+const autoFilledFields = { channel: null, guild: null, exportChannel: null };
 
 // ─── UTILS ───────────────────────────────────────────────────────────────────
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -1047,6 +1048,7 @@ async function deleteOwnMessagesInChannel({
 
 async function runDelete(opts) {
   S.delRunning = true;
+  let completedSuccessfully = false;
   S.delStopped = false;
   S.delCount = 0;
   S.failCount = 0;
@@ -1080,10 +1082,20 @@ async function runDelete(opts) {
       appendLog(`⏳ Rate limit hit — increasing delays to delete ${pacing.deleteMs}ms, fetch/search ${pacing.fetchMs}ms`, 'warn');
     };
     const api = makeApi({ onRateLimit: slowDownOnRateLimit });
+    const urlChannelId = getChannelId();
+    const urlGuildId = getGuildId();
+    let searchGuildId = opts.guildId || null;
+    if (searchGuildId && urlGuildId && String(searchGuildId) === String(urlGuildId) &&
+        (!urlChannelId || String(opts.channelId) !== String(urlChannelId))) {
+      searchGuildId = null;
+    }
+    if (!searchGuildId && urlChannelId && String(opts.channelId) === String(urlChannelId)) {
+      searchGuildId = urlGuildId;
+    }
     const result = await deleteOwnMessagesInChannel({
       api,
       channelId: opts.channelId,
-      guildId: opts.guildId || getGuildId() || null,
+      guildId: searchGuildId,
       userId: authorId,
       filters: {
         content: opts.content,
@@ -1150,17 +1162,30 @@ async function runDelete(opts) {
         if (tokenInput) tokenInput.value = '';
         if (tokenDisp) tokenDisp.value = '';
         if (C) C.clearToken();
+        if (typeof updateExportTokenHint === 'function') updateExportTokenHint();
       }
     } else {
+      completedSuccessfully = true;
       appendLog(`✅ Done! Deleted: ${result.deleted} | Failed: ${result.failed} | Scanned: ${result.scanned}`, 'brand');
     }
   } catch (err) {
     S.failCount++;
     uiSync();
     appendLog(`Delete error: ${err?.message || 'Unknown error'}`, 'error');
+    if (err?.kind === 'auth' || err?.kind === 'security') {
+      S.token = null;
+      S.account = null;
+      loadedAccountToken = null;
+      const tokenInput = document.getElementById('dp2-token');
+      const tokenDisp = document.getElementById('dp2-tok-disp');
+      if (tokenInput) tokenInput.value = '';
+      if (tokenDisp) tokenDisp.value = '';
+      if (C) C.clearToken();
+      if (typeof updateExportTokenHint === 'function') updateExportTokenHint();
+    }
   } finally {
     S.delRunning = false;
-    setStatus(S.delStopped ? '' : 'done');
+    setStatus(S.delStopped || !completedSuccessfully ? '' : 'done');
   }
 }
 
@@ -1232,7 +1257,7 @@ function startLogger() {
     if (elementId && document.getElementById(elementId)) return true;
     if (messageId && /^\d+$/.test(String(messageId))) {
       try {
-        if (document.querySelector(`[id$="-${messageId}"]`)) return true;
+        if (document.querySelector(`[id^="chat-messages-"][id$="-${messageId}"]`)) return true;
       } catch (_) {}
     }
     return false;
@@ -1285,8 +1310,7 @@ function startLogger() {
             else if (res.kind === 'request' && Number(res.status) === 404) exists = false;
           } catch (_) {}
         }
-        if (exists === true) continue; // still exists — DOM unmount/virtualization, not a deletion
-        if (exists === null && isMessageStillInDom(item.elementId, item.messageId)) continue;
+        if (exists !== false) continue; // only record when server confirms 404 (ignore exists/unknown/API errors)
         recordEntry(item);
       }
     } finally {
@@ -1383,7 +1407,11 @@ async function exportChannel(channelId, format, limit, fetchDelayMs = 100, jitte
       break;
     }
     const d = res.data;
-    if (!Array.isArray(d) || !d.length) break;
+    if (!Array.isArray(d)) {
+      appendLog('Export error: unexpected response from Discord', 'error');
+      break;
+    }
+    if (!d.length) break;
     all = all.concat(d);
     before = d[d.length - 1].id;
     remaining -= d.length;
@@ -2232,7 +2260,6 @@ function buildPanel() {
 
 
 // ─── WIRE EVENTS ──────────────────────────────────────────────────────────────
-// ─── WIRE EVENTS ──────────────────────────────────────────────────────────────
 let accountLookupPromise = null;
 let accountLookupToken = null;
 let loadedAccountToken = null;
@@ -2266,13 +2293,14 @@ async function loadAccountInfo({ silent = false } = {}) {
   S.token = token;
   accountLookupPromise = (async () => {
     try {
+      const previousAccountId = S.account?.id ? String(S.account.id) : null;
       const me = await getMe();
       if (S.token !== lookupToken) return null;
       S.account = me;
       loadedAccountToken = lookupToken;
       C?.setAccount({ id: me.id, username: me.username });
       const authorIn = document.getElementById('dp2-author');
-      if (authorIn && !authorIn.value.trim()) authorIn.value = me.id;
+      if (authorIn && (!authorIn.value.trim() || authorIn.value.trim() === previousAccountId)) authorIn.value = me.id;
       renderTokenUserInfo(me);
       if (!silent) appendLog(`Author: ${me.id} (${me.username})`, 'ok');
       return me;
@@ -2285,6 +2313,30 @@ async function loadAccountInfo({ silent = false } = {}) {
     }
   })();
   return accountLookupPromise;
+}
+
+function setSessionToken(token, source = 'manual') {
+  const normalized = parseTokenValue(token);
+  if (!normalized) return false;
+  const previousAccountId = S.account?.id ? String(S.account.id) : null;
+  const changed = S.token !== normalized;
+  S.token = normalized;
+  if (changed) {
+    S.account = null;
+    loadedAccountToken = null;
+    const authorIn = document.getElementById('dp2-author');
+    if (authorIn && authorIn.value.trim() && authorIn.value.trim() === previousAccountId) authorIn.value = '';
+  }
+  if (C) {
+    C.resumeCapture();
+    C.setToken(normalized, source);
+  }
+  const tokenIn = document.getElementById('dp2-token');
+  if (tokenIn) tokenIn.value = normalized;
+  const tokDisp = document.getElementById('dp2-tok-disp');
+  if (tokDisp) tokDisp.value = normalized;
+  updateExportTokenHint();
+  return true;
 }
 
 function showFloatingTooltip(anchor) {
@@ -2355,6 +2407,23 @@ function syncCapturedTokenToUi(snap, { forceInput = false } = {}) {
   return true;
 }
 
+function autoFillField(elementId, autoValue, key) {
+  const el = document.getElementById(elementId);
+  if (!el) return;
+  const current = el.value.trim();
+  if (!autoValue) {
+    if (current && current === autoFilledFields[key]) {
+      el.value = '';
+      autoFilledFields[key] = null;
+    }
+    return;
+  }
+  if (!current || current === autoFilledFields[key]) {
+    el.value = autoValue;
+    autoFilledFields[key] = autoValue;
+  }
+}
+
 function autoCaptureOnOpen() {
   if (!C) return;
   C.resumeCapture();
@@ -2363,12 +2432,9 @@ function autoCaptureOnOpen() {
 
   const autoCh = getChannelId();
   const autoGuild = getGuildId();
-  const chIn = document.getElementById('dp2-channel');
-  const guildIn = document.getElementById('dp2-guild');
-  const expChIn = document.getElementById('dp2-exp-ch');
-  if (chIn && autoCh) chIn.value = autoCh;
-  if (guildIn) guildIn.value = autoGuild || '';
-  if (expChIn && autoCh) expChIn.value = autoCh;
+  autoFillField('dp2-channel', autoCh, 'channel');
+  autoFillField('dp2-guild', autoGuild, 'guild');
+  autoFillField('dp2-exp-ch', autoCh, 'exportChannel');
   updateExportTokenHint();
 
   const token = snap.token || grabToken();
@@ -2511,9 +2577,7 @@ function wire(panel, tog) {
       panel.querySelector(`#dp2-pane-${tab.dataset.tab}`).classList.add('active');
       try { tab.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (_) {}
       if (tab.dataset.tab === 'export') {
-        const ch = getChannelId();
-        const expCh = panel.querySelector('#dp2-exp-ch');
-        if (ch && expCh) expCh.value = ch;
+        autoFillField('dp2-exp-ch', getChannelId(), 'exportChannel');
         updateExportTokenHint();
       }
       if (tab.dataset.tab === 'token') {
@@ -2567,7 +2631,7 @@ function wire(panel, tog) {
   panel.querySelector('#dp2-auto-me').onclick = async () => {
     const t = tokenIn.value.trim() || grabToken();
     if (!t) { appendLog('Set token first', 'warn'); return; }
-    S.token = t;
+    setSessionToken(t, 'manual');
     await loadAccountInfo({ silent: false });
   };
 
@@ -2593,8 +2657,7 @@ function wire(panel, tog) {
     if (!ch) { channelIn.classList.add('error'); appendLog('Channel ID required', 'error'); return; }
     if (channelIn.value.trim() !== ch) channelIn.value = ch;
     panel.querySelectorAll('.dp2-input').forEach(i => i.classList.remove('error'));
-    S.token = token;
-    if (C && !C.captureSuppressed) C.setToken(token, 'manual');
+    if (!setSessionToken(token, 'manual')) { appendLog('Token required', 'error'); return; }
     toggleBtn('start', false);
     toggleBtn('stop', true);
     try {
@@ -2604,7 +2667,7 @@ function wire(panel, tog) {
         guildId: guildIn.value.trim() || null,
         content: panel.querySelector('#dp2-content').value.trim() || null,
         minDate: panel.querySelector('#dp2-from').value ? new Date(panel.querySelector('#dp2-from').value + 'T00:00:00') : null,
-        maxDate: panel.querySelector('#dp2-to').value ? new Date(panel.querySelector('#dp2-to').value + 'T23:59:59') : null,
+        maxDate: panel.querySelector('#dp2-to').value ? new Date(panel.querySelector('#dp2-to').value + 'T23:59:59.999') : null,
         hasLink: panel.querySelector('#chk-link').classList.contains('on'),
         hasFile: panel.querySelector('#chk-file').classList.contains('on'),
         nsfw: panel.querySelector('#chk-nsfw').classList.contains('on'),
@@ -2633,29 +2696,43 @@ function wire(panel, tog) {
     const ch = getChannelId();
     if (ch) panel.querySelector('#dp2-exp-ch').value = ch;
   };
-  panel.querySelector('#dp2-exp-start').onclick = async () => {
+  let exportRunning = false;
+  const expStartBtn = panel.querySelector('#dp2-exp-start');
+  expStartBtn.onclick = async () => {
+    if (exportRunning) return;
     const t = tokenIn.value.trim() || grabToken();
-    if (!t) { showToast('Error', 'Set token in Delete tab first', '#c94f46'); return; }
-    S.token = t;
+    if (!t) { showToast('Error', 'No session token captured yet', '#c94f46'); return; }
+    setSessionToken(t, 'manual');
     const ch = panel.querySelector('#dp2-exp-ch').value.trim() || getChannelId();
     const fmt = panel.querySelector('#dp2-exp-fmt').value;
-    const lim = parseInt(panel.querySelector('#dp2-exp-lim').value, 10) || 500;
+    const lim = Math.max(1, Math.min(10000, parseInt(panel.querySelector('#dp2-exp-lim').value, 10) || 500));
     if (!ch) { showToast('Error', 'Channel ID required', '#c94f46'); return; }
     panel.querySelector('#dp2-exp-ch').value = ch;
-    await exportChannel(ch, fmt, lim, parseInt(fetchSlider.value, 10) || 0);
+    exportRunning = true;
+    expStartBtn.disabled = true;
+    try {
+      await exportChannel(ch, fmt, lim, parseInt(fetchSlider.value, 10) || 0);
+    } catch (err) {
+      appendLog(`Export error: ${err?.message || 'Unknown error'}`, 'error');
+    } finally {
+      exportRunning = false;
+      expStartBtn.disabled = false;
+    }
   };
 
   // ── Token tab ──
   panel.querySelector('#dp2-tok-detect').onclick = async () => {
     const t = grabToken();
     if (!t) { showToast('Error', 'Could not detect token', '#c94f46'); return; }
-    S.token = t;
-    syncCapturedTokenToUi({ token: t, account: C?.account || S.account }, { forceInput: true });
+    setSessionToken(t, C?.tokenSource || 'detect');
     await loadAccountInfo({ silent: false });
   };
   panel.querySelector('#dp2-tok-copy').onclick = () => {
     const t = S.token || panel.querySelector('#dp2-tok-disp').value;
-    if (t) navigator.clipboard.writeText(t).then(() => showToast('Copied!', 'Token copied — keep it safe', '#6d875f'));
+    if (!t) return;
+    navigator.clipboard.writeText(t)
+      .then(() => showToast('Copied!', 'Token copied — keep it safe', '#6d875f'))
+      .catch(() => showToast('Error', 'Could not copy token from this browser context', '#c94f46'));
   };
   panel.querySelector('#dp2-tok-clear').onclick = () => {
     S.token = null;
