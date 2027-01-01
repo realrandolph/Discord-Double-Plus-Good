@@ -17,7 +17,7 @@ step is required.
   buffering, automatic runtime increase of delete/fetch/search delays whenever
   a rate limit is hit, 202 search-index warm-up retries, explicit success/failure
   logging, Scanned/Deleted/Failed counters and Stop control. By default each
-  message is first edited down to the single character `.` and then deleted;
+  message is first overwritten with a short 1984-themed notice and then deleted;
   both mutations use the same pacing/jitter and the option can be toggled in
   the Delete tab.
 - **Bulldozer (channel-specific):** enter an age like `30m`, `2h30m`,

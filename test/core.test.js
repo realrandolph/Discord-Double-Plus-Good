@@ -28,6 +28,7 @@ const {
   matchesMessageFilters,
   increasePacingDelay,
   parseBulldozeDuration,
+  EDIT_BEFORE_DELETE_TEXT,
   applyJitter,
 } = core;
 
@@ -814,14 +815,14 @@ test('search strategy does not hide authentication failures behind fallback', as
   assert.equal(requested.length, 1);
 });
 
-test('bulk deletion edits each message to . before deleting and paces both mutations', async () => {
+test('bulk deletion overwrites each message before deleting and paces both mutations', async () => {
   const calls = [];
   const sleeps = [];
   const api = {
     request: async (route, options = {}) => {
       const method = options.method || 'GET';
       calls.push({ route, method, body: options.body });
-      if (method === 'PATCH') return { ok: true, status: 200, data: { id: '1', content: '.' } };
+      if (method === 'PATCH') return { ok: true, status: 200, data: { id: '1', content: EDIT_BEFORE_DELETE_TEXT } };
       if (method === 'DELETE') return { ok: true, status: 204, data: null };
       return {
         ok: true,
@@ -846,7 +847,9 @@ test('bulk deletion edits each message to . before deleting and paces both mutat
   assert.equal(result.failed, 0);
   assert.deepEqual(calls.map(c => c.method), ['GET', 'PATCH', 'DELETE', 'PATCH', 'DELETE']);
   assert.equal(calls[1].route, '/channels/10/messages/2');
-  assert.deepEqual(calls[1].body, { content: '.' });
+  assert.deepEqual(calls[1].body, {
+    content: 'We have always been at war with Eastasia.\nSaved from Big Brother by Discord Double Plus Good, Greasy Fork and Violentmonkey.',
+  });
   assert.equal(calls[2].route, '/channels/10/messages/2');
   assert.equal(calls[3].route, '/channels/10/messages/1');
   assert.equal(calls[4].route, '/channels/10/messages/1');
@@ -881,7 +884,7 @@ test('bulk deletion stops before DELETE when edit fails critically', async () =>
   assert.deepEqual(calls.map(c => c.method), ['GET', 'PATCH']);
 });
 
-test('non-critical edit failure logs a warning and still deletes, while already-dot content skips PATCH', async () => {
+test('non-critical edit failure logs a warning and still deletes, while already-overwritten content skips PATCH', async () => {
   const events = [];
   const calls = [];
   const api = {
@@ -895,7 +898,7 @@ test('non-critical edit failure logs a warning and still deletes, while already-
         status: 200,
         data: [
           { id: '1', channel_id: '10', author: { id: 'me' }, content: 'original', timestamp: '2024-01-01T12:00:00Z' },
-          { id: '2', channel_id: '10', author: { id: 'me' }, content: '.', timestamp: '2024-01-01T11:00:00Z' },
+          { id: '2', channel_id: '10', author: { id: 'me' }, content: EDIT_BEFORE_DELETE_TEXT, timestamp: '2024-01-01T11:00:00Z' },
         ],
       };
     },

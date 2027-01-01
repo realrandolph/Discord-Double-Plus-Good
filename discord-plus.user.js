@@ -34,7 +34,7 @@
 // @description:ar    احذف جميع رسائلك بشكل جماعي في أي قناة أو DM (حد معدل ذكي، jitter، إعادة المحاولة، فلاتر التاريخ/المحتوى). سجّل الرسائل المحذوفة في الوقت الفعلي. تتبّع جميع Ghost Pings. صدّر تاريخ القناة بصيغة HTML/JSON/TXT. مجموعة أدوات ويب شاملة لـ Discord. بلا جمع بيانات أو تتبّع. Escape Big Brother!
 
 // @namespace          https://github.com/realrandolph/Discord-Double-Plus-Good
-// @version            3.4.0
+// @version            3.4.1
 // @author             Engram
 // @license            MIT
 
@@ -53,13 +53,14 @@
 'use strict';
 
 // ─── CONSTANTS ───────────────────────────────────────────────────────────────
-const VERSION        = '3.4.0';
+const VERSION        = '3.4.1';
 const API            = 'https://discord.com/api/v10';
 const DISCORD_EPOCH  = 1420070400000n;
 const MAX_RETRIES    = 5;
 const PANEL_ID       = 'dp2_panel';
 const TOGGLE_ID      = 'dp2_toggle';
 const DELETE_STOP_KINDS = new Set(['auth', 'permission', 'security', 'rate_limit', 'network', 'server']);
+const EDIT_BEFORE_DELETE_TEXT = 'We have always been at war with Eastasia.\nSaved from Big Brother by Discord Double Plus Good, Greasy Fork and Violentmonkey.';
 
 // ─── STATE ───────────────────────────────────────────────────────────────────
 const S = {
@@ -782,11 +783,11 @@ async function deleteMessageBatch({
     }
     result.attempted++;
 
-    if (editBeforeDelete && String(message.content ?? '') !== '.') {
+    if (editBeforeDelete && String(message.content ?? '') !== EDIT_BEFORE_DELETE_TEXT) {
       await paceBeforeMutation();
       const edit = await api.request(messagePath(message), {
         method: 'PATCH',
-        body: { content: '.' },
+        body: { content: EDIT_BEFORE_DELETE_TEXT },
       });
       markMutationDone();
       if (edit.ok) {
@@ -1151,7 +1152,7 @@ async function runDelete(opts) {
           const mode = p?.strategy && String(p.strategy).includes('search') ? 'Search' : 'History';
           appendLog(`${mode} page ${p.pages}: scanned ${p.scanned}, ${p.ownFound} matching, ${p.deleted} deleted`, 'info');
         } else if (event.type === 'edited') {
-          appendLog(`✎ Edited ${event.message.id} to '.'`, 'info');
+          appendLog(`✎ Edited ${event.message.id}`, 'info');
         } else if (event.type === 'edit-failed') {
           appendLog(`⚠ Could not edit ${event.message.id} (${event.result.kind}): ${event.result.error}; trying delete`, 'warn');
         } else if (event.type === 'deleted') {
@@ -2142,7 +2143,7 @@ function buildPanel() {
             <div class="dp2-chk" id="chk-file"><div class="dp2-chk-box"></div><span class="dp2-chk-lbl">Has File</span></div>
             <div class="dp2-chk" id="chk-nsfw"><div class="dp2-chk-box"></div><span class="dp2-chk-lbl">NSFW</span></div>
             <div class="dp2-chk" id="chk-pin"><div class="dp2-chk-box"></div><span class="dp2-chk-lbl">Pinned</span></div>
-            <div class="dp2-chk on" id="chk-edit"><div class="dp2-chk-box"></div><span class="dp2-chk-lbl">Edit to '.' first</span></div>
+            <div class="dp2-chk on" id="chk-edit"><div class="dp2-chk-box"></div><span class="dp2-chk-lbl">Overwrite before delete</span></div>
           </div>
         </div>
 
@@ -3112,6 +3113,7 @@ if (typeof module !== 'undefined' && module.exports) {
     snowflakeFromDate,
     increasePacingDelay,
     parseBulldozeDuration,
+    EDIT_BEFORE_DELETE_TEXT,
     applyJitter,
   };
 }
