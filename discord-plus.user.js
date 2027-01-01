@@ -34,7 +34,7 @@
 // @description:ar    احذف جميع رسائلك بشكل جماعي في أي قناة أو DM (حد معدل ذكي، jitter، إعادة المحاولة، فلاتر التاريخ/المحتوى). سجّل الرسائل المحذوفة في الوقت الفعلي. تتبّع جميع Ghost Pings. صدّر تاريخ القناة بصيغة HTML/JSON/TXT. مجموعة أدوات ويب شاملة لـ Discord. بلا جمع بيانات أو تتبّع. Escape Big Brother!
 
 // @namespace          https://github.com/realrandolph/Discord-Double-Plus-Good
-// @version            3.4.2
+// @version            3.4.3
 // @author             Engram
 // @license            MIT
 
@@ -53,7 +53,7 @@
 'use strict';
 
 // ─── CONSTANTS ───────────────────────────────────────────────────────────────
-const VERSION        = '3.4.2';
+const VERSION        = '3.4.3';
 const API            = 'https://discord.com/api/v10';
 const DISCORD_EPOCH  = 1420070400000n;
 const MAX_RETRIES    = 5;
@@ -1109,7 +1109,7 @@ async function runDelete(opts) {
 
     const pacing = {
       deleteMs: opts.delayMs,
-      editMs: 2500,
+      editMs: opts.editDelayMs || 2500,
       fetchMs: opts.fetchDelayMs || 0,
       searchMs: opts.fetchDelayMs || 0,
     };
@@ -1118,6 +1118,7 @@ async function runDelete(opts) {
       pacing.editMs = increasePacingDelay(pacing.editMs, 250, 5000);
       pacing.fetchMs = increasePacingDelay(pacing.fetchMs, 250, 5000);
       pacing.searchMs = increasePacingDelay(pacing.searchMs, 250, 5000);
+      updatePacingSliders(pacing);
       appendLog(`⏳ Rate limit hit — increasing delays to edit ${pacing.editMs}ms, delete ${pacing.deleteMs}ms, fetch/search ${pacing.fetchMs}ms`, 'warn');
     };
     const api = makeApi({ onRateLimit: slowDownOnRateLimit });
@@ -1431,6 +1432,7 @@ async function exportChannel(channelId, format, limit, fetchDelayMs = 100, jitte
   const api = makeApi({
     onRateLimit: () => {
       currentFetchDelay = increasePacingDelay(currentFetchDelay, 250, 5000);
+      updatePacingSliders({ fetchMs: currentFetchDelay });
       appendLog(`⏳ Rate limit hit — increasing export fetch delay to ${currentFetchDelay}ms`, 'warn');
     },
   });
@@ -1503,6 +1505,24 @@ function showToast(title, body, color = '#7a2a2a') {
 }
 
 // ─── FEATURE: UI HELPERS ─────────────────────────────────────────────────────
+function updatePacingSliders({ deleteMs, editMs, fetchMs } = {}) {
+  if (typeof document === 'undefined') return;
+  const sync = (sliderId, labelId, value) => {
+    if (value == null || !Number.isFinite(Number(value))) return;
+    const slider = document.getElementById(sliderId);
+    if (!slider) return;
+    const min = Number(slider.min) || 0;
+    const max = Number(slider.max) || 5000;
+    const clamped = Math.min(max, Math.max(min, Math.round(Number(value))));
+    slider.value = String(clamped);
+    const label = document.getElementById(labelId);
+    if (label) label.textContent = `${clamped}ms`;
+  };
+  sync('dp2-delay', 'dp2-delay-lbl', deleteMs);
+  sync('dp2-edit-delay', 'dp2-edit-delay-lbl', editMs);
+  sync('dp2-fetch-delay', 'dp2-fetch-delay-lbl', fetchMs);
+}
+
 function uiSync() {
   const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
   set('dp2-s-del', S.delCount);
@@ -2176,12 +2196,17 @@ function buildPanel() {
           <div class="dp2-lbl">Request pacing <span id="dp2-status-lbl" style="margin-left:6px;font-size:9px;color:rgba(215,208,194,.3)"><span class="dp2-status-dot" id="dp2-sdot"></span>Idle</span></div>
           <div class="dp2-slider-row">
             <span class="dp2-slider-name">Delete</span>
-            <input class="dp2-slider" id="dp2-delay" type="range" min="300" max="3000" value="1000" step="50">
+            <input class="dp2-slider" id="dp2-delay" type="range" min="300" max="5000" value="1000" step="50">
             <span class="dp2-slider-val" id="dp2-delay-lbl">1000ms</span>
           </div>
           <div class="dp2-slider-row" style="margin-top:8px">
+            <span class="dp2-slider-name">Edit</span>
+            <input class="dp2-slider" id="dp2-edit-delay" type="range" min="300" max="5000" value="2500" step="50">
+            <span class="dp2-slider-val" id="dp2-edit-delay-lbl">2500ms</span>
+          </div>
+          <div class="dp2-slider-row" style="margin-top:8px">
             <span class="dp2-slider-name">Fetch/Search</span>
-            <input class="dp2-slider" id="dp2-fetch-delay" type="range" min="100" max="3000" value="1000" step="50">
+            <input class="dp2-slider" id="dp2-fetch-delay" type="range" min="100" max="5000" value="1000" step="50">
             <span class="dp2-slider-val" id="dp2-fetch-delay-lbl">1000ms</span>
           </div>
         </div>
@@ -2659,6 +2684,9 @@ function wire(panel, tog) {
   const fetchSlider = panel.querySelector('#dp2-fetch-delay');
   const fetchSlLbl = panel.querySelector('#dp2-fetch-delay-lbl');
   fetchSlider.oninput = () => { fetchSlLbl.textContent = fetchSlider.value + 'ms'; };
+  const editSlider = panel.querySelector('#dp2-edit-delay');
+  const editSlLbl = panel.querySelector('#dp2-edit-delay-lbl');
+  editSlider.oninput = () => { editSlLbl.textContent = editSlider.value + 'ms'; };
 
   // ── Delete tab ──
   const tokenIn = panel.querySelector('#dp2-token');
@@ -2761,14 +2789,16 @@ function wire(panel, tog) {
 
         const cutoffMs = Date.now() - bulldozeDurationMs;
         const baseDelete = parseInt(slider.value, 10) || 0;
+        const baseEdit = parseInt(editSlider.value, 10) || 2500;
         const baseFetch = parseInt(fetchSlider.value, 10) || 0;
         const editBeforeDelete = panel.querySelector('#chk-edit').classList.contains('on');
-        const pacing = { deleteMs: baseDelete, editMs: 2500, fetchMs: baseFetch, searchMs: baseFetch };
+        const pacing = { deleteMs: baseDelete, editMs: baseEdit, fetchMs: baseFetch, searchMs: baseFetch };
         const slowDown = () => {
           pacing.deleteMs = increasePacingDelay(pacing.deleteMs, 250, 5000);
           pacing.editMs = increasePacingDelay(pacing.editMs, 250, 5000);
           pacing.fetchMs = increasePacingDelay(pacing.fetchMs, 250, 5000);
           pacing.searchMs = increasePacingDelay(pacing.searchMs, 250, 5000);
+          updatePacingSliders(pacing);
           appendLog(`⏳ Rate limit hit — increasing Bulldozer delays to edit ${pacing.editMs}ms, delete ${pacing.deleteMs}ms, fetch/search ${pacing.fetchMs}ms`, 'warn');
         };
         const api = makeApi({ onRateLimit: slowDown });
@@ -2971,6 +3001,7 @@ function wire(panel, tog) {
         pinned: panel.querySelector('#chk-pin').classList.contains('on'),
         editBeforeDelete: panel.querySelector('#chk-edit').classList.contains('on'),
         delayMs: parseInt(slider.value, 10) || 0,
+        editDelayMs: parseInt(editSlider.value, 10) || 2500,
         fetchDelayMs: parseInt(fetchSlider.value, 10) || 0,
       });
     } finally {
@@ -3129,6 +3160,7 @@ if (typeof module !== 'undefined' && module.exports) {
     increasePacingDelay,
     parseBulldozeDuration,
     EDIT_BEFORE_DELETE_TEXT,
+    updatePacingSliders,
     applyJitter,
   };
 }

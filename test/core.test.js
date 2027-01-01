@@ -29,6 +29,7 @@ const {
   increasePacingDelay,
   parseBulldozeDuration,
   EDIT_BEFORE_DELETE_TEXT,
+  updatePacingSliders,
   applyJitter,
 } = core;
 
@@ -332,6 +333,30 @@ test('API client treats response body read failures as failures', async () => {
   const result = await api.request('/channels/1/messages/2', { method: 'DELETE' });
   assert.equal(result.ok, false);
   assert.equal(result.kind, 'request');
+});
+
+test('adaptive pacing updates GUI sliders and labels when constraining values', () => {
+  const originalDocument = global.document;
+  const elements = {
+    'dp2-delay': { min: '300', max: '5000', value: '' },
+    'dp2-delay-lbl': { textContent: '' },
+    'dp2-edit-delay': { min: '300', max: '5000', value: '' },
+    'dp2-edit-delay-lbl': { textContent: '' },
+    'dp2-fetch-delay': { min: '100', max: '5000', value: '' },
+    'dp2-fetch-delay-lbl': { textContent: '' },
+  };
+  global.document = { getElementById: id => elements[id] || null };
+  try {
+    updatePacingSliders({ deleteMs: 1250, editMs: 2750, fetchMs: 6000 });
+    assert.equal(elements['dp2-delay'].value, '1250');
+    assert.equal(elements['dp2-delay-lbl'].textContent, '1250ms');
+    assert.equal(elements['dp2-edit-delay'].value, '2750');
+    assert.equal(elements['dp2-edit-delay-lbl'].textContent, '2750ms');
+    assert.equal(elements['dp2-fetch-delay'].value, '5000');
+    assert.equal(elements['dp2-fetch-delay-lbl'].textContent, '5000ms');
+  } finally {
+    global.document = originalDocument;
+  }
 });
 
 test('bulldoze duration parser accepts h/m/s strings and defaults bare numbers to minutes', () => {
@@ -972,6 +997,8 @@ test('userscript metadata preserves full feature UI, rate controls, auto capture
   }
   assert.match(source, /id="dp2-delay"/);
   assert.match(source, /id="dp2-fetch-delay"/);
+  assert.match(source, /id="dp2-edit-delay"/);
+  assert.match(source, /updatePacingSliders\(pacing\)/);
   assert.match(source, /id="dp2-toast"|showToast/);
   assert.match(source, /MutationObserver/);
   assert.match(source, /TOGGLE_POS_KEY/);
