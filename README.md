@@ -21,11 +21,14 @@ step is required.
   message is first overwritten with a short 1984-themed notice and then deleted;
   both mutations use the same pacing/jitter and the option can be toggled in
   the Delete tab.
-- **Bulldozer (channel-specific):** enter an age like `30m`, `2h30m`,
-  `45s` (bare numbers mean minutes) and enable it for the current channel.
-  Every 30 seconds it scans for and removes your messages in that bound
-  channel older than the chosen age, using the same edit-before-delete option,
-  pacing, jitter and rate-limit handling. Switching channels stops it.
+- **Bulldozer (per-channel persistent checkbox):** enter an age like `30m`,
+  `2h30m`, `45s` (bare numbers mean minutes) and check **Enable Bulldozer for
+  this channel**. Enabled state and timeout are saved locally per channel; it
+  resumes automatically when you return to that channel, pauses for the
+  previous channel, and never carries into another channel. Every 30 seconds it
+  scans for and removes your messages in that channel older than the chosen
+  age, using the same overwrite-before-delete option, pacing, jitter and
+  rate-limit handling.
 - **Logger tab:** captures actually deleted messages in real time (500-message
   buffer) with JSON export. Verifies DOM removals against server state and
   ignores re-renders, channel switches and virtualized unmounts.
@@ -47,6 +50,13 @@ step is required.
   minimize/close and Alt+D toggle.
 - Removed upstream automatic-update URLs so this fork does not overwrite itself
   with the original script.
+
+## Greasy Fork publication notes
+
+- **Bulldozer is a per-channel checkbox:** enabling it for a channel saves the
+  enabled state and timeout locally for that specific channel. Leaving and
+  returning to the channel automatically restores it; switching to another
+  channel pauses/does not carry it over.
 
 ## Tests
 

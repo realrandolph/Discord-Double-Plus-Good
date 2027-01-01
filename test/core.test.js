@@ -1013,7 +1013,8 @@ test('userscript metadata preserves full feature UI, rate controls, auto capture
   assert.match(source, /tabsEl\.addEventListener\('wheel'/);
   assert.match(source, /id="chk-edit"/);
   assert.match(source, /id="dp2-bulldoze-age"/);
-  assert.match(source, /id="dp2-bulldoze-toggle"/);
+  assert.match(source, /id="dp2-bulldoze-enabled"/);
+  assert.match(source, /ddpg_bulldozer_channels_v1/);
   assert.doesNotMatch(source, /data-tab="local"/);
   assert.doesNotMatch(source, /dp2-local-/);
   assert.match(source, /id="dp2-exp-token-status"/);

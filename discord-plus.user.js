@@ -34,7 +34,7 @@
 // @description:ar    احذف جميع رسائلك بشكل جماعي في أي قناة أو DM (حد معدل ذكي، jitter، إعادة المحاولة، فلاتر التاريخ/المحتوى). سجّل الرسائل المحذوفة في الوقت الفعلي. تتبّع جميع Ghost Pings. صدّر تاريخ القناة بصيغة HTML/JSON/TXT. مجموعة أدوات ويب شاملة لـ Discord. بلا جمع بيانات أو تتبّع. Escape Big Brother!
 
 // @namespace          https://github.com/realrandolph/Discord-Double-Plus-Good
-// @version            3.4.3
+// @version            3.5.0
 // @author             Engram
 // @license            MIT
 
@@ -53,7 +53,7 @@
 'use strict';
 
 // ─── CONSTANTS ───────────────────────────────────────────────────────────────
-const VERSION        = '3.4.3';
+const VERSION        = '3.5.0';
 const API            = 'https://discord.com/api/v10';
 const DISCORD_EPOCH  = 1420070400000n;
 const MAX_RETRIES    = 5;
@@ -2063,6 +2063,19 @@ addStyle(`
   font-size:9px; font-weight:900; cursor:help; vertical-align:middle;
 }
 .dp2-bulldoze-help:hover, .dp2-bulldoze-help:focus { border-color:#c59a6b; color:#c59a6b; outline:none; }
+.dp2-bulldoze-check {
+  display:flex; align-items:center; gap:8px;
+  background:rgba(215,208,194,.05); border:1px solid rgba(215,208,194,.08);
+  border-radius:10px; padding:8px 10px; cursor:pointer;
+  font-size:11.5px; font-weight:700; color:rgba(215,208,194,.55);
+  transition:border-color .15s, background .15s, color .15s;
+}
+.dp2-bulldoze-check:hover { border-color:rgba(215,208,194,.15); }
+.dp2-bulldoze-check.on { border-color:#7a2a2a44; background:rgba(122,42,42,.1); color:#d7d0c2; }
+.dp2-bulldoze-check input[type="checkbox"] {
+  accent-color:#7a2a2a; width:15px; height:15px; margin:0; cursor:pointer; flex:0 0 auto;
+}
+.dp2-bulldoze-check input[type="checkbox"]:disabled { cursor:not-allowed; opacity:.45; }
 .dp2-slider-name {
   font-size:10px; font-weight:800; color:rgba(215,208,194,.35);
   min-width:68px; letter-spacing:.3px; white-space:nowrap;
@@ -2186,9 +2199,10 @@ function buildPanel() {
             <label title="Format: ##h##m##s (e.g. 1h30m, 45s). A bare number is treated as minutes.">Delete my messages older than <span class="dp2-bulldoze-help" id="dp2-bulldoze-help" tabindex="0" data-tooltip="Format: ##h##m##s (e.g. 1h30m, 45s). A bare number is treated as minutes.">?</span></label>
             <input class="dp2-input" id="dp2-bulldoze-age" type="text" placeholder="e.g. 30m, 2h30m, 45s, or 30" title="Format: ##h##m##s (e.g. 1h30m, 45s). A bare number is treated as minutes." autocomplete="off" spellcheck="false">
           </div>
-          <div class="dp2-row">
-            <button class="dp2-btn dp2-btn-primary" id="dp2-bulldoze-toggle">🚜 Start Bulldozer</button>
-          </div>
+          <label class="dp2-bulldoze-check" id="dp2-bulldoze-check">
+            <input type="checkbox" id="dp2-bulldoze-enabled">
+            <span>Enable Bulldozer for this channel</span>
+          </label>
           <div id="dp2-bulldoze-status" style="font-size:10.5px;color:rgba(215,208,194,.45);font-weight:700;line-height:1.5"></div>
         </div>
 
@@ -2722,10 +2736,12 @@ function wire(panel, tog) {
     await loadAccountInfo({ silent: false });
   };
 
-  // ── Bulldozer (channel-specific auto-delete of old messages) ──
+  // ── Bulldozer (per-channel persistent checkbox) ──
   const BULLDOZE_INTERVAL_MS = 30000;
+  const BULLDOZER_SETTINGS_KEY = 'ddpg_bulldozer_channels_v1';
   const bulldozeAgeIn = panel.querySelector('#dp2-bulldoze-age');
-  const bulldozeToggleBtn = panel.querySelector('#dp2-bulldoze-toggle');
+  const bulldozeEnabledCheck = panel.querySelector('#dp2-bulldoze-enabled');
+  const bulldozeCheckWrap = panel.querySelector('#dp2-bulldoze-check');
   const bulldozeStateEl = panel.querySelector('#dp2-bulldoze-state');
   const bulldozeStatusEl = panel.querySelector('#dp2-bulldoze-status');
   const bulldozeHelpEl = panel.querySelector('#dp2-bulldoze-help');
@@ -2734,36 +2750,69 @@ function wire(panel, tog) {
   let bulldozeChannelId = null;
   let bulldozeDurationMs = 0;
   let bulldozeLabel = '';
+  let bulldozeUiChannel = '';
+
+  const loadBulldozerSettings = () => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(BULLDOZER_SETTINGS_KEY) || '{}');
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch (_) {
+      return {};
+    }
+  };
+  const saveBulldozerSettings = all => {
+    try { localStorage.setItem(BULLDOZER_SETTINGS_KEY, JSON.stringify(all)); } catch (_) {}
+  };
+  const getBulldozerChannelSetting = channelId => {
+    const all = loadBulldozerSettings();
+    const entry = all[String(channelId)];
+    return entry && typeof entry === 'object' ? entry : {};
+  };
+  const setBulldozerChannelSetting = (channelId, patch) => {
+    const all = loadBulldozerSettings();
+    const key = String(channelId);
+    all[key] = { ...(all[key] && typeof all[key] === 'object' ? all[key] : {}), ...patch };
+    saveBulldozerSettings(all);
+  };
 
   const updateBulldozeUi = () => {
-    if (bulldozeStateEl) bulldozeStateEl.textContent = bulldozeRunning ? `ON · channel ${bulldozeChannelId}` : 'off';
-    if (bulldozeToggleBtn) {
-      bulldozeToggleBtn.textContent = bulldozeRunning ? '⏹ Stop Bulldozer' : '🚜 Start Bulldozer';
-      bulldozeToggleBtn.classList.toggle('dp2-btn-danger', bulldozeRunning);
-      bulldozeToggleBtn.classList.toggle('dp2-btn-primary', !bulldozeRunning);
-    }
-    if (bulldozeAgeIn) bulldozeAgeIn.disabled = bulldozeRunning;
+    const checked = Boolean(bulldozeEnabledCheck?.checked);
+    if (bulldozeStateEl) bulldozeStateEl.textContent = checked ? `ON · channel ${bulldozeChannelId || getChannelId() || ''}` : 'off';
+    if (bulldozeCheckWrap) bulldozeCheckWrap.classList.toggle('on', checked);
   };
 
   const isBoundChannelCurrent = () => String(getChannelId() || '') === String(bulldozeChannelId || '');
 
+  const disableBulldozerForChannel = (channelId, message) => {
+    if (!channelId) return;
+    setBulldozerChannelSetting(channelId, { enabled: false });
+    if (String(getChannelId() || '') === String(channelId) && bulldozeEnabledCheck) {
+      bulldozeEnabledCheck.checked = false;
+    }
+    if (bulldozeStatusEl && message) bulldozeStatusEl.textContent = message;
+    updateBulldozeUi();
+  };
+
   const runBulldozeLoop = async () => {
+    const loopChannelId = String(bulldozeChannelId);
     let totalScanned = 0;
     let totalDeleted = 0;
     let totalFailed = 0;
+    let stopMessage = '';
     try {
       while (!bulldozeStop) {
         if (!isBoundChannelCurrent()) {
-          appendLog('🚜 Bulldozer stopped: channel changed', 'warn');
-          bulldozeStatusEl.textContent = 'Stopped: channel changed.';
+          stopMessage = 'Paused: channel changed.';
           break;
         }
 
         let token = tokenIn.value.trim() || S.token || null;
         if (!token) token = grabToken();
         if (!token) {
+          const msg = 'Stopped: no token captured.';
+          disableBulldozerForChannel(loopChannelId, msg);
           appendLog('🚜 Bulldozer stopped: no token captured', 'error');
-          bulldozeStatusEl.textContent = 'Stopped: no token captured.';
+          stopMessage = msg;
           break;
         }
         if (S.token !== token) setSessionToken(token, 'bulldozer');
@@ -2773,16 +2822,17 @@ function wire(panel, tog) {
           try {
             const me = await getMe();
             if (!isBoundChannelCurrent()) {
-              appendLog('🚜 Bulldozer stopped: channel changed', 'warn');
-              bulldozeStatusEl.textContent = 'Stopped: channel changed.';
+              stopMessage = 'Paused: channel changed.';
               break;
             }
             S.account = me;
             userId = me.id;
             if (authorIn && !authorIn.value.trim()) authorIn.value = me.id;
           } catch (err) {
+            const msg = `Stopped: ${err?.message || 'account lookup failed'}`;
+            disableBulldozerForChannel(loopChannelId, msg);
             appendLog(`🚜 Bulldozer stopped: ${err?.message || 'account lookup failed'}`, 'error');
-            bulldozeStatusEl.textContent = `Stopped: ${err?.message || 'account lookup failed'}`;
+            stopMessage = msg;
             break;
           }
         }
@@ -2802,13 +2852,11 @@ function wire(panel, tog) {
           appendLog(`⏳ Rate limit hit — increasing Bulldozer delays to edit ${pacing.editMs}ms, delete ${pacing.deleteMs}ms, fetch/search ${pacing.fetchMs}ms`, 'warn');
         };
         const api = makeApi({ onRateLimit: slowDown });
-        let cycleScanned = 0;
         let cycleDeleted = 0;
-        let cycleFailed = 0;
 
         const result = await deleteOwnMessagesInChannel({
           api,
-          channelId: bulldozeChannelId,
+          channelId: loopChannelId,
           guildId: getGuildId() || null,
           userId,
           filters: { maxDate: new Date(cutoffMs), nsfw: true },
@@ -2826,19 +2874,19 @@ function wire(panel, tog) {
               S.delCount = totalDeleted + p.deleted;
               S.failCount = totalFailed + p.failed;
               uiSync();
-              bulldozeStatusEl.textContent = `Active in channel ${bulldozeChannelId} · scanned ${S.scanCount} · deleted ${S.delCount}`;
+              if (String(getChannelId() || '') === loopChannelId) {
+                bulldozeStatusEl.textContent = `Active in channel ${loopChannelId} · scanned ${S.scanCount} · deleted ${S.delCount}`;
+              }
             }
             if (event.type === 'failed') appendLog(`🚜 Failed ${event.message.id}: ${event.result.error}`, 'error');
             else if (event.type === 'fetch-failed') appendLog(`🚜 Fetch error: ${event.result.error}`, 'error');
             else if (event.type === 'fallback') appendLog('🚜 Search unavailable; using history scanning', 'warn');
           },
         });
-        cycleScanned = result.scanned;
         cycleDeleted = result.deleted;
-        cycleFailed = result.failed;
-        totalScanned += cycleScanned;
-        totalDeleted += cycleDeleted;
-        totalFailed += cycleFailed;
+        totalScanned += result.scanned;
+        totalDeleted += result.deleted;
+        totalFailed += result.failed;
         S.scanCount = totalScanned;
         S.delCount = totalDeleted;
         S.failCount = totalFailed;
@@ -2847,17 +2895,18 @@ function wire(panel, tog) {
           appendLog(`🚜 Bulldozer deleted ${cycleDeleted} message(s) older than ${bulldozeLabel}`, 'ok');
         }
         if (result.stopped) {
-          if (bulldozeStop) {
-            bulldozeStatusEl.textContent = 'Stopped by user.';
-            break;
-          }
           if (!isBoundChannelCurrent()) {
-            appendLog('🚜 Bulldozer stopped: channel changed', 'warn');
-            bulldozeStatusEl.textContent = 'Stopped: channel changed.';
+            stopMessage = 'Paused: channel changed.';
             break;
           }
+          if (bulldozeStop) {
+            stopMessage = 'Stopped by user.';
+            break;
+          }
+          const msg = `Stopped: ${result.stopReason?.error || 'request failed'}`;
+          disableBulldozerForChannel(loopChannelId, msg);
           appendLog(`🚜 Bulldozer stopped (${result.stopReason?.kind || 'error'}): ${result.stopReason?.error || 'request failed'}`, 'error');
-          bulldozeStatusEl.textContent = `Stopped: ${result.stopReason?.error || 'request failed'}`;
+          stopMessage = msg;
           if (result.stopReason?.kind === 'auth' || result.stopReason?.kind === 'security') {
             S.token = null;
             S.account = null;
@@ -2871,12 +2920,11 @@ function wire(panel, tog) {
           break;
         }
         if (bulldozeStop) {
-          bulldozeStatusEl.textContent = 'Stopped by user.';
+          stopMessage = 'Stopped by user.';
           break;
         }
         if (!isBoundChannelCurrent()) {
-          appendLog('🚜 Bulldozer stopped: channel changed', 'warn');
-          bulldozeStatusEl.textContent = 'Stopped: channel changed.';
+          stopMessage = 'Paused: channel changed.';
           break;
         }
 
@@ -2884,68 +2932,56 @@ function wire(panel, tog) {
         let aborted = false;
         while (Date.now() < nextAt) {
           if (bulldozeStop) {
-            bulldozeStatusEl.textContent = 'Stopped by user.';
+            stopMessage = 'Stopped by user.';
             aborted = true;
             break;
           }
           if (!isBoundChannelCurrent()) {
-            appendLog('🚜 Bulldozer stopped: channel changed', 'warn');
-            bulldozeStatusEl.textContent = 'Stopped: channel changed.';
+            stopMessage = 'Paused: channel changed.';
             aborted = true;
             break;
           }
           const remaining = Math.max(1, Math.ceil((nextAt - Date.now()) / 1000));
-          bulldozeStatusEl.textContent = `Active in channel ${bulldozeChannelId} · next check in ${remaining}s`;
+          if (String(getChannelId() || '') === loopChannelId) {
+            bulldozeStatusEl.textContent = `Active in channel ${loopChannelId} · next check in ${remaining}s`;
+          }
           await sleep(Math.min(1000, Math.max(0, nextAt - Date.now())));
         }
         if (aborted) break;
       }
     } catch (err) {
+      const msg = `Stopped: ${err?.message || 'error'}`;
+      disableBulldozerForChannel(loopChannelId, msg);
       appendLog(`🚜 Bulldozer error: ${err?.message || 'Unknown error'}`, 'error');
-      bulldozeStatusEl.textContent = `Stopped: ${err?.message || 'error'}`;
+      stopMessage = msg;
     } finally {
-      bulldozeRunning = false;
-      bulldozeStop = false;
-      bulldozeChannelId = null;
+      const currentStill = String(getChannelId() || '') === loopChannelId;
+      if (bulldozeRunning && String(bulldozeChannelId) === loopChannelId) {
+        bulldozeRunning = false;
+        bulldozeStop = false;
+        bulldozeChannelId = null;
+      }
       updateBulldozeUi();
-      if (bulldozeStatusEl && !bulldozeStatusEl.textContent.startsWith('Stopped')) {
-        bulldozeStatusEl.textContent = 'Bulldozer off.';
+      if (currentStill && stopMessage && bulldozeStatusEl) {
+        bulldozeStatusEl.textContent = stopMessage;
       }
     }
   };
 
-  if (bulldozeHelpEl) {
-    bulldozeHelpEl.addEventListener('mouseenter', () => showFloatingTooltip(bulldozeHelpEl));
-    bulldozeHelpEl.addEventListener('mouseleave', hideFloatingTooltip);
-    bulldozeHelpEl.addEventListener('focus', () => showFloatingTooltip(bulldozeHelpEl));
-    bulldozeHelpEl.addEventListener('blur', hideFloatingTooltip);
-  }
-
-  bulldozeToggleBtn.onclick = () => {
+  const startBulldoze = (channelId, ageText) => {
+    const durationMs = parseBulldozeDuration(ageText);
+    if (!durationMs) return false;
     if (bulldozeRunning) {
+      if (String(bulldozeChannelId) === String(channelId)) {
+        bulldozeDurationMs = durationMs;
+        bulldozeLabel = String(ageText).trim();
+        return true;
+      }
       bulldozeStop = true;
-      bulldozeStatusEl.textContent = 'Stopping…';
-      updateBulldozeUi();
-      return;
+      return false;
     }
-    if (S.delRunning) {
-      showToast('Bulldozer', 'Wait for the current delete to finish', '#c94f46');
-      return;
-    }
-    const durationMs = parseBulldozeDuration(bulldozeAgeIn.value);
-    if (!durationMs) {
-      bulldozeAgeIn.classList.add('error');
-      bulldozeStatusEl.textContent = 'Invalid format. Use ##h##m##s (bare number = minutes).';
-      return;
-    }
-    const channelId = getChannelId();
-    if (!channelId) {
-      bulldozeStatusEl.textContent = 'Open a channel or DM first.';
-      return;
-    }
-    bulldozeAgeIn.classList.remove('error');
     bulldozeDurationMs = durationMs;
-    bulldozeLabel = bulldozeAgeIn.value.trim();
+    bulldozeLabel = String(ageText).trim();
     bulldozeChannelId = String(channelId);
     bulldozeStop = false;
     bulldozeRunning = true;
@@ -2957,12 +2993,119 @@ function wire(panel, tog) {
     bulldozeStatusEl.textContent = `Active in channel ${bulldozeChannelId} · checking every 30s`;
     appendLog(`🚜 Bulldozer started for channel ${bulldozeChannelId}: messages older than ${bulldozeLabel}`, 'brand');
     void runBulldozeLoop();
+    return true;
   };
+
+  const syncBulldozerToChannel = () => {
+    const channelId = String(getChannelId() || '');
+    if (!channelId) {
+      if (bulldozeRunning) bulldozeStop = true;
+      bulldozeUiChannel = '';
+      if (bulldozeEnabledCheck) { bulldozeEnabledCheck.checked = false; bulldozeEnabledCheck.disabled = true; }
+      if (bulldozeAgeIn) { bulldozeAgeIn.value = ''; bulldozeAgeIn.disabled = true; }
+      if (!bulldozeRunning && bulldozeStatusEl) bulldozeStatusEl.textContent = 'Open a channel or DM first.';
+      updateBulldozeUi();
+      return;
+    }
+
+    if (channelId !== bulldozeUiChannel) {
+      bulldozeUiChannel = channelId;
+      const setting = getBulldozerChannelSetting(channelId);
+      if (bulldozeEnabledCheck) {
+        bulldozeEnabledCheck.disabled = false;
+        bulldozeEnabledCheck.checked = Boolean(setting.enabled);
+      }
+      if (bulldozeAgeIn) {
+        bulldozeAgeIn.disabled = false;
+        bulldozeAgeIn.value = typeof setting.age === 'string' ? setting.age : '';
+        bulldozeAgeIn.classList.remove('error');
+      }
+      if (bulldozeRunning && String(bulldozeChannelId) !== channelId) {
+        bulldozeStop = true;
+      }
+      if (!setting.enabled && bulldozeStatusEl) {
+        bulldozeStatusEl.textContent = '';
+      }
+      updateBulldozeUi();
+    }
+
+    if (bulldozeEnabledCheck?.checked && !bulldozeRunning && !bulldozeStop) {
+      const ageText = bulldozeAgeIn.value.trim();
+      if (!parseBulldozeDuration(ageText)) {
+        bulldozeEnabledCheck.checked = false;
+        bulldozeAgeIn.classList.add('error');
+        setBulldozerChannelSetting(channelId, { enabled: false });
+        if (bulldozeStatusEl) bulldozeStatusEl.textContent = 'Saved timeout is invalid. Enter a new timeout.';
+        updateBulldozeUi();
+      } else {
+        startBulldoze(channelId, ageText);
+      }
+    }
+  };
+
+  if (bulldozeHelpEl) {
+    bulldozeHelpEl.addEventListener('mouseenter', () => showFloatingTooltip(bulldozeHelpEl));
+    bulldozeHelpEl.addEventListener('mouseleave', hideFloatingTooltip);
+    bulldozeHelpEl.addEventListener('focus', () => showFloatingTooltip(bulldozeHelpEl));
+    bulldozeHelpEl.addEventListener('blur', hideFloatingTooltip);
+  }
+
+  bulldozeEnabledCheck.addEventListener('change', () => {
+    const channelId = String(getChannelId() || '');
+    if (!channelId) {
+      bulldozeEnabledCheck.checked = false;
+      return;
+    }
+    if (bulldozeEnabledCheck.checked) {
+      const ageText = bulldozeAgeIn.value.trim();
+      if (!parseBulldozeDuration(ageText)) {
+        bulldozeEnabledCheck.checked = false;
+        bulldozeAgeIn.classList.add('error');
+        bulldozeStatusEl.textContent = 'Invalid format. Use ##h##m##s (bare number = minutes).';
+        updateBulldozeUi();
+        return;
+      }
+      bulldozeAgeIn.classList.remove('error');
+      setBulldozerChannelSetting(channelId, { enabled: true, age: ageText });
+      if (bulldozeRunning && String(bulldozeChannelId) !== channelId) {
+        bulldozeStop = true;
+      } else if (!bulldozeRunning) {
+        startBulldoze(channelId, ageText);
+      }
+      updateBulldozeUi();
+    } else {
+      setBulldozerChannelSetting(channelId, { enabled: false, age: bulldozeAgeIn.value });
+      if (bulldozeRunning && String(bulldozeChannelId) === channelId) {
+        bulldozeStop = true;
+        bulldozeStatusEl.textContent = 'Stopping…';
+      }
+      updateBulldozeUi();
+    }
+  });
+
+  bulldozeAgeIn.addEventListener('input', () => {
+    const channelId = String(getChannelId() || '');
+    if (!channelId) return;
+    setBulldozerChannelSetting(channelId, { age: bulldozeAgeIn.value });
+    if (bulldozeRunning && String(bulldozeChannelId) === channelId) {
+      const durationMs = parseBulldozeDuration(bulldozeAgeIn.value);
+      if (durationMs) {
+        bulldozeAgeIn.classList.remove('error');
+        bulldozeDurationMs = durationMs;
+        bulldozeLabel = bulldozeAgeIn.value.trim();
+      } else {
+        bulldozeAgeIn.classList.add('error');
+      }
+    }
+  });
+
+  syncBulldozerToChannel();
+  setInterval(syncBulldozerToChannel, 1000);
   updateBulldozeUi();
 
   panel.querySelector('#dp2-clear-btn').onclick = () => {
     if (S.delRunning) return;
-    if (bulldozeRunning) { appendLog('Stop Bulldozer first', 'warn'); return; }
+    if (bulldozeRunning) { appendLog('Disable Bulldozer first', 'warn'); return; }
     ['#dp2-token', '#dp2-channel', '#dp2-guild', '#dp2-author', '#dp2-content', '#dp2-from', '#dp2-to']
       .forEach(s => { const el = panel.querySelector(s); if (el) el.value = ''; });
     panel.querySelectorAll('.dp2-chk').forEach(c => c.classList.toggle('on', c.id === 'chk-edit'));
@@ -2977,7 +3120,7 @@ function wire(panel, tog) {
 
   panel.querySelector('#dp2-start-btn').onclick = async () => {
     if (S.delRunning) return;
-    if (bulldozeRunning) { appendLog('Stop Bulldozer first', 'warn'); return; }
+    if (bulldozeRunning) { appendLog('Disable Bulldozer first', 'warn'); return; }
     const token = tokenIn.value.trim() || grabToken();
     const ch = channelIn.value.trim() || getChannelId();
     if (!token) { appendLog('Token required', 'error'); return; }
