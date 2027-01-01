@@ -1016,6 +1016,7 @@ test('userscript metadata preserves full feature UI, rate controls, auto capture
   assert.match(source, /id="dp2-bulldoze-enabled"/);
   assert.match(source, /ddpg_bulldozer_channels_v1/);
   assert.match(source, /BULLDOZE_EDIT_DELAY_MS = 3000/);
+  assert.match(source, /BULLDOZE_INTERVAL_JITTER_MS = 5000/);
   assert.match(source, /const editBeforeDelete = true; \/\/ Bulldozer always overwrites/);
   assert.doesNotMatch(source, /data-tab="local"/);
   assert.doesNotMatch(source, /dp2-local-/);

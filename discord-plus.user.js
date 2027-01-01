@@ -35,7 +35,7 @@
 
 
 // @namespace          https://github.com/realrandolph/Discord-Double-Plus-Good
-// @version            3.5.2
+// @version            3.5.3
 // @author             Engram
 // @license            MIT
 
@@ -54,7 +54,7 @@
 'use strict';
 
 // ─── CONSTANTS ───────────────────────────────────────────────────────────────
-const VERSION        = '3.5.2';
+const VERSION        = '3.5.3';
 const API            = 'https://discord.com/api/v10';
 const DISCORD_EPOCH  = 1420070400000n;
 const MAX_RETRIES    = 5;
@@ -2739,6 +2739,7 @@ function wire(panel, tog) {
 
   // ── Bulldozer (per-channel persistent checkbox) ──
   const BULLDOZE_INTERVAL_MS = 30000;
+  const BULLDOZE_INTERVAL_JITTER_MS = 5000;
   const BULLDOZE_EDIT_DELAY_MS = 3000;
   const BULLDOZER_SETTINGS_KEY = 'ddpg_bulldozer_channels_v1';
   const bulldozeAgeIn = panel.querySelector('#dp2-bulldoze-age');
@@ -2930,7 +2931,7 @@ function wire(panel, tog) {
           break;
         }
 
-        const nextAt = Date.now() + BULLDOZE_INTERVAL_MS;
+        const nextAt = Date.now() + applyJitter(BULLDOZE_INTERVAL_MS, BULLDOZE_INTERVAL_JITTER_MS);
         let aborted = false;
         while (Date.now() < nextAt) {
           if (bulldozeStop) {
