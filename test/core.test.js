@@ -27,6 +27,7 @@ const {
   detectGhostPing,
   matchesMessageFilters,
   increasePacingDelay,
+  parseBulldozeDuration,
   applyJitter,
 } = core;
 
@@ -330,6 +331,19 @@ test('API client treats response body read failures as failures', async () => {
   const result = await api.request('/channels/1/messages/2', { method: 'DELETE' });
   assert.equal(result.ok, false);
   assert.equal(result.kind, 'request');
+});
+
+test('bulldoze duration parser accepts h/m/s strings and defaults bare numbers to minutes', () => {
+  assert.equal(parseBulldozeDuration('30'), 30 * 60000);
+  assert.equal(parseBulldozeDuration('30m'), 30 * 60000);
+  assert.equal(parseBulldozeDuration('45s'), 45000);
+  assert.equal(parseBulldozeDuration('2h'), 2 * 3600000);
+  assert.equal(parseBulldozeDuration('1h30m'), 90 * 60000);
+  assert.equal(parseBulldozeDuration('1h 30m 15s'), 3600000 + 30 * 60000 + 15000);
+  assert.equal(parseBulldozeDuration('0'), null);
+  assert.equal(parseBulldozeDuration('abc'), null);
+  assert.equal(parseBulldozeDuration('1h30'), null);
+  assert.equal(parseBulldozeDuration(''), null);
 });
 
 test('applyJitter adds bounded randomized delay and API retries include jitter', async () => {
@@ -967,6 +981,8 @@ test('userscript metadata preserves full feature UI, rate controls, auto capture
   assert.doesNotMatch(source, /dp2-drag-dot/);
   assert.match(source, /tabsEl\.addEventListener\('wheel'/);
   assert.match(source, /id="chk-edit"/);
+  assert.match(source, /id="dp2-bulldoze-age"/);
+  assert.match(source, /id="dp2-bulldoze-toggle"/);
   assert.doesNotMatch(source, /data-tab="local"/);
   assert.doesNotMatch(source, /dp2-local-/);
   assert.match(source, /id="dp2-exp-token-status"/);
