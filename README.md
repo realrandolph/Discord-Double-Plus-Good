@@ -27,8 +27,8 @@ step is required.
   resumes automatically when you return to that channel, pauses for the
   previous channel, and never carries into another channel. Every 30 seconds it
   scans for and removes your messages in that channel older than the chosen
-  age, using the same overwrite-before-delete option, pacing, jitter and
-  rate-limit handling.
+  age. Bulldozer always overwrites messages before deleting and uses at least
+  3s edit pacing, plus the same jitter and rate-limit handling.
 - **Logger tab:** captures actually deleted messages in real time (500-message
   buffer) with JSON export. Verifies DOM removals against server state and
   ignores re-renders, channel switches and virtualized unmounts.

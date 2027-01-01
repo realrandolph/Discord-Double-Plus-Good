@@ -1,7 +1,7 @@
 {
   "name": "discord-double-plus-good",
   "private": true,
-  "version": "3.5.1",
+  "version": "3.5.2",
   "description": "Discord web toolkit userscript: bulk delete, deleted-message logger, ghost-ping alerts, channel export, token/account capture, local data-package import/export and request pacing controls.",
   "license": "MIT",
   "scripts": {

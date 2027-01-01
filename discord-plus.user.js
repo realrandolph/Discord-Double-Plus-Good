@@ -35,7 +35,7 @@
 
 
 // @namespace          https://github.com/realrandolph/Discord-Double-Plus-Good
-// @version            3.5.1
+// @version            3.5.2
 // @author             Engram
 // @license            MIT
 
@@ -54,7 +54,7 @@
 'use strict';
 
 // ─── CONSTANTS ───────────────────────────────────────────────────────────────
-const VERSION        = '3.5.1';
+const VERSION        = '3.5.2';
 const API            = 'https://discord.com/api/v10';
 const DISCORD_EPOCH  = 1420070400000n;
 const MAX_RETRIES    = 5;
@@ -2739,6 +2739,7 @@ function wire(panel, tog) {
 
   // ── Bulldozer (per-channel persistent checkbox) ──
   const BULLDOZE_INTERVAL_MS = 30000;
+  const BULLDOZE_EDIT_DELAY_MS = 3000;
   const BULLDOZER_SETTINGS_KEY = 'ddpg_bulldozer_channels_v1';
   const bulldozeAgeIn = panel.querySelector('#dp2-bulldoze-age');
   const bulldozeEnabledCheck = panel.querySelector('#dp2-bulldoze-enabled');
@@ -2840,9 +2841,9 @@ function wire(panel, tog) {
 
         const cutoffMs = Date.now() - bulldozeDurationMs;
         const baseDelete = parseInt(slider.value, 10) || 0;
-        const baseEdit = parseInt(editSlider.value, 10) || 2500;
+        const baseEdit = Math.max(parseInt(editSlider.value, 10) || 2500, BULLDOZE_EDIT_DELAY_MS);
         const baseFetch = parseInt(fetchSlider.value, 10) || 0;
-        const editBeforeDelete = panel.querySelector('#chk-edit').classList.contains('on');
+        const editBeforeDelete = true; // Bulldozer always overwrites before deleting
         const pacing = { deleteMs: baseDelete, editMs: baseEdit, fetchMs: baseFetch, searchMs: baseFetch };
         const slowDown = () => {
           pacing.deleteMs = increasePacingDelay(pacing.deleteMs, 250, 5000);
@@ -2992,7 +2993,7 @@ function wire(panel, tog) {
     uiSync();
     updateBulldozeUi();
     bulldozeStatusEl.textContent = `Active in channel ${bulldozeChannelId} · checking every 30s`;
-    appendLog(`🚜 Bulldozer started for channel ${bulldozeChannelId}: messages older than ${bulldozeLabel}`, 'brand');
+    appendLog(`🚜 Bulldozer started for channel ${bulldozeChannelId}: messages older than ${bulldozeLabel} (overwrite before delete, >=3s edit pacing)`, 'brand');
     void runBulldozeLoop();
     return true;
   };
