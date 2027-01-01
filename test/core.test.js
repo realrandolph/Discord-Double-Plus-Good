@@ -985,7 +985,7 @@ test('userscript metadata preserves full feature UI, rate controls, auto capture
   assert.doesNotMatch(source, /@downloadURL/);
   assert.match(source, /\/\/ @name\s+Discord Double Plus Good/);
   assert.doesNotMatch(source, /Discord Plus\+ V1 — Bulk Delete/);
-  assert.match(source, /\/\/ @description\s+Bulk delete all of your messages/);
+  assert.match(source, /\/\/ @description\s+Bulk delete your messages/);
   assert.match(source, /All-in-One Discord web toolkit\. No data collection or telemetry\. Escape Big Brother!/);
   assert.match(source, /\/\/ @description:ar\s+.*Escape Big Brother!/);
   assert.match(source, /@license\s+MIT/);
