@@ -34,7 +34,7 @@
 // @description:ar    احذف جميع رسائلك بشكل جماعي في أي قناة أو DM (حد معدل ذكي، jitter، إعادة المحاولة، فلاتر التاريخ/المحتوى). سجّل الرسائل المحذوفة في الوقت الفعلي. تتبّع جميع Ghost Pings. صدّر تاريخ القناة بصيغة HTML/JSON/TXT. مجموعة أدوات ويب شاملة لـ Discord. بلا جمع بيانات أو تتبّع. Escape Big Brother!
 
 // @namespace          https://github.com/realrandolph/Discord-Double-Plus-Good
-// @version            3.4.1
+// @version            3.4.2
 // @author             Engram
 // @license            MIT
 
@@ -53,7 +53,7 @@
 'use strict';
 
 // ─── CONSTANTS ───────────────────────────────────────────────────────────────
-const VERSION        = '3.4.1';
+const VERSION        = '3.4.2';
 const API            = 'https://discord.com/api/v10';
 const DISCORD_EPOCH  = 1420070400000n;
 const MAX_RETRIES    = 5;
@@ -755,6 +755,7 @@ async function deleteMessageBatch({
   messages,
   result,
   delayMs = 0,
+  editDelayMs = null,
   jitterMs = 0,
   editBeforeDelete = true,
   sleepImpl = sleep,
@@ -765,15 +766,17 @@ async function deleteMessageBatch({
   const resolveMs = value => (typeof value === 'function' ? value() : value);
   const messagePath = message => `/channels/${encodeURIComponent(channelId)}/messages/${encodeURIComponent(message.id)}`;
   let lastMutationAt = 0;
+  let lastMutationType = null;
 
   const paceBeforeMutation = async () => {
     if (!lastMutationAt) return;
-    const targetSpacing = applyJitter(resolveMs(delayMs), jitterMs);
+    const baseDelay = lastMutationType === 'edit' ? resolveMs(editDelayMs ?? delayMs) : resolveMs(delayMs);
+    const targetSpacing = applyJitter(baseDelay, jitterMs);
     const elapsed = Date.now() - lastMutationAt;
     const wait = Math.max(0, targetSpacing - elapsed);
     if (wait > 0) await sleepImpl(wait);
   };
-  const markMutationDone = () => { lastMutationAt = Date.now(); };
+  const markMutationDone = type => { lastMutationAt = Date.now(); lastMutationType = type; };
 
   for (const message of messages) {
     if (isStopped()) {
@@ -789,7 +792,7 @@ async function deleteMessageBatch({
         method: 'PATCH',
         body: { content: EDIT_BEFORE_DELETE_TEXT },
       });
-      markMutationDone();
+      markMutationDone('edit');
       if (edit.ok) {
         if (onProgress) onProgress({ type: 'edited', message, progress: result });
       } else if (DELETE_STOP_KINDS.has(edit.kind)) {
@@ -811,7 +814,7 @@ async function deleteMessageBatch({
 
     await paceBeforeMutation();
     const del = await api.request(messagePath(message), { method: 'DELETE' });
-    markMutationDone();
+    markMutationDone('delete');
     if (del.ok) {
       result.deleted++;
       if (S?.selfDeletedIds) {
@@ -845,6 +848,7 @@ async function searchAndDeleteOwnMessages({
   userId,
   filters,
   delayMs,
+  editDelayMs,
   jitterMs,
   editBeforeDelete,
   searchDelayMs,
@@ -916,6 +920,7 @@ async function searchAndDeleteOwnMessages({
       messages: matched,
       result,
       delayMs,
+      editDelayMs,
       jitterMs,
       editBeforeDelete,
       sleepImpl,
@@ -941,6 +946,7 @@ async function historyAndDeleteOwnMessages({
   userId,
   filters,
   delayMs,
+  editDelayMs,
   jitterMs,
   editBeforeDelete,
   fetchDelayMs,
@@ -990,6 +996,7 @@ async function historyAndDeleteOwnMessages({
       messages: ownMessages,
       result,
       delayMs,
+      editDelayMs,
       jitterMs,
       editBeforeDelete,
       sleepImpl,
@@ -1012,6 +1019,7 @@ async function deleteOwnMessagesInChannel({
   userId,
   filters = {},
   delayMs = 0,
+  editDelayMs = null,
   jitterMs = 0,
   editBeforeDelete = true,
   fetchDelayMs = 0,
@@ -1043,6 +1051,7 @@ async function deleteOwnMessagesInChannel({
       userId,
       filters,
       delayMs,
+      editDelayMs,
       jitterMs,
       editBeforeDelete,
       searchDelayMs: searchDelayMs ?? fetchDelayMs,
@@ -1062,6 +1071,7 @@ async function deleteOwnMessagesInChannel({
     userId,
     filters,
     delayMs,
+    editDelayMs,
     jitterMs,
     editBeforeDelete,
     fetchDelayMs,
@@ -1099,14 +1109,16 @@ async function runDelete(opts) {
 
     const pacing = {
       deleteMs: opts.delayMs,
+      editMs: 2500,
       fetchMs: opts.fetchDelayMs || 0,
       searchMs: opts.fetchDelayMs || 0,
     };
     const slowDownOnRateLimit = () => {
       pacing.deleteMs = increasePacingDelay(pacing.deleteMs, 250, 5000);
+      pacing.editMs = increasePacingDelay(pacing.editMs, 250, 5000);
       pacing.fetchMs = increasePacingDelay(pacing.fetchMs, 250, 5000);
       pacing.searchMs = increasePacingDelay(pacing.searchMs, 250, 5000);
-      appendLog(`⏳ Rate limit hit — increasing delays to delete ${pacing.deleteMs}ms, fetch/search ${pacing.fetchMs}ms`, 'warn');
+      appendLog(`⏳ Rate limit hit — increasing delays to edit ${pacing.editMs}ms, delete ${pacing.deleteMs}ms, fetch/search ${pacing.fetchMs}ms`, 'warn');
     };
     const api = makeApi({ onRateLimit: slowDownOnRateLimit });
     const urlChannelId = getChannelId();
@@ -1134,6 +1146,7 @@ async function runDelete(opts) {
         pinned: opts.pinned,
       },
       delayMs: () => pacing.deleteMs,
+      editDelayMs: () => pacing.editMs,
       jitterMs: 250,
       editBeforeDelete: opts.editBeforeDelete !== false,
       fetchDelayMs: () => pacing.fetchMs,
@@ -2750,12 +2763,13 @@ function wire(panel, tog) {
         const baseDelete = parseInt(slider.value, 10) || 0;
         const baseFetch = parseInt(fetchSlider.value, 10) || 0;
         const editBeforeDelete = panel.querySelector('#chk-edit').classList.contains('on');
-        const pacing = { deleteMs: baseDelete, fetchMs: baseFetch, searchMs: baseFetch };
+        const pacing = { deleteMs: baseDelete, editMs: 2500, fetchMs: baseFetch, searchMs: baseFetch };
         const slowDown = () => {
           pacing.deleteMs = increasePacingDelay(pacing.deleteMs, 250, 5000);
+          pacing.editMs = increasePacingDelay(pacing.editMs, 250, 5000);
           pacing.fetchMs = increasePacingDelay(pacing.fetchMs, 250, 5000);
           pacing.searchMs = increasePacingDelay(pacing.searchMs, 250, 5000);
-          appendLog(`⏳ Rate limit hit — increasing Bulldozer delays to delete ${pacing.deleteMs}ms, fetch/search ${pacing.fetchMs}ms`, 'warn');
+          appendLog(`⏳ Rate limit hit — increasing Bulldozer delays to edit ${pacing.editMs}ms, delete ${pacing.deleteMs}ms, fetch/search ${pacing.fetchMs}ms`, 'warn');
         };
         const api = makeApi({ onRateLimit: slowDown });
         let cycleScanned = 0;
@@ -2769,6 +2783,7 @@ function wire(panel, tog) {
           userId,
           filters: { maxDate: new Date(cutoffMs), nsfw: true },
           delayMs: () => pacing.deleteMs,
+          editDelayMs: () => pacing.editMs,
           jitterMs: 250,
           editBeforeDelete,
           fetchDelayMs: () => pacing.fetchMs,

@@ -839,7 +839,8 @@ test('bulk deletion overwrites each message before deleting and paces both mutat
     channelId: '10',
     userId: 'me',
     strategy: 'history',
-    delayMs: 500,
+    delayMs: 1000,
+    editDelayMs: 2500,
     jitterMs: 0,
     sleepImpl: async ms => { sleeps.push(ms); },
   });
@@ -853,7 +854,7 @@ test('bulk deletion overwrites each message before deleting and paces both mutat
   assert.equal(calls[2].route, '/channels/10/messages/2');
   assert.equal(calls[3].route, '/channels/10/messages/1');
   assert.equal(calls[4].route, '/channels/10/messages/1');
-  assert.deepEqual(sleeps, [500, 500, 500]);
+  assert.deepEqual(sleeps, [2500, 1000, 2500]);
 });
 
 test('bulk deletion stops before DELETE when edit fails critically', async () => {

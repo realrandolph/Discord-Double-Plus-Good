@@ -11,8 +11,9 @@ step is required.
   content, link, file, NSFW and pinned filters. Uses Discord server-side message
   search first for fast indexed finding, with automatic fallback to paginated
   channel history when search is unavailable. Includes **Delete delay** and
-  **Fetch/Search delay** sliders (conservative defaults), randomized jitter on
-  all paced operations (deletes, search/history/export page requests, 429
+  **Fetch/Search delay** sliders (default 1s; edits use a 2.5s base delay before
+  the following delete), randomized jitter on
+  all paced operations (edits/deletes, search/history/export page requests, 429
   retries and pre-emptive cooldowns), rate-limit header handling, 429 retry
   buffering, automatic runtime increase of delete/fetch/search delays whenever
   a rate limit is hit, 202 search-index warm-up retries, explicit success/failure
