@@ -840,7 +840,7 @@ test('search strategy does not hide authentication failures behind fallback', as
   assert.equal(requested.length, 1);
 });
 
-test('bulk deletion overwrites each message before deleting and paces both mutations', async () => {
+test('bulk deletion edits each message to . before deleting and paces both mutations', async () => {
   const calls = [];
   const sleeps = [];
   const api = {
@@ -873,9 +873,7 @@ test('bulk deletion overwrites each message before deleting and paces both mutat
   assert.equal(result.failed, 0);
   assert.deepEqual(calls.map(c => c.method), ['GET', 'PATCH', 'DELETE', 'PATCH', 'DELETE']);
   assert.equal(calls[1].route, '/channels/10/messages/2');
-  assert.deepEqual(calls[1].body, {
-    content: 'We have always been at war with Eastasia.\nSaved from Big Brother by Discord Double Plus Good, Greasy Fork and Violentmonkey.',
-  });
+  assert.deepEqual(calls[1].body, { content: '.' });
   assert.equal(calls[2].route, '/channels/10/messages/2');
   assert.equal(calls[3].route, '/channels/10/messages/1');
   assert.equal(calls[4].route, '/channels/10/messages/1');

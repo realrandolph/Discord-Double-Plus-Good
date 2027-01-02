@@ -18,16 +18,15 @@ step is required.
   buffering, automatic runtime increase of delete/fetch/search delays whenever
   a rate limit is hit, 202 search-index warm-up retries, explicit success/failure
   logging, Scanned/Deleted/Failed counters and Stop control. By default each
-  message is first overwritten with a short 1984-themed notice and then deleted;
-  both mutations use the same pacing/jitter and the option can be toggled in
-  the Delete tab.
+  message is first edited to `.` and then deleted; both mutations use the
+  configured pacing/jitter and the option can be toggled in the Delete tab.
 - **Bulldozer (per-channel persistent checkbox):** enter an age like `30m`,
   `2h30m`, `45s` (bare numbers mean minutes) and check **Enable Bulldozer for
   this channel**. Enabled state and timeout are saved locally per channel; it
   resumes automatically when you return to that channel, pauses for the
   previous channel, and never carries into another channel. Every 30 seconds it
   scans for and removes your messages in that channel older than the chosen
-  age. Bulldozer always overwrites messages before deleting and uses at least
+  age. Bulldozer always edits messages to `.` before deleting and uses at least
   3s edit pacing plus jitter on edits, deletes, page requests and its ~30–35s
   cycle interval, with the same rate-limit handling.
 - **Logger tab:** captures actually deleted messages in real time (500-message

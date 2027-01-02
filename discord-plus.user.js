@@ -35,7 +35,7 @@
 
 
 // @namespace          https://github.com/realrandolph/Discord-Double-Plus-Good
-// @version            3.5.3
+// @version            3.5.4
 // @author             Engram
 // @license            MIT
 
@@ -54,14 +54,14 @@
 'use strict';
 
 // ─── CONSTANTS ───────────────────────────────────────────────────────────────
-const VERSION        = '3.5.3';
+const VERSION        = '3.5.4';
 const API            = 'https://discord.com/api/v10';
 const DISCORD_EPOCH  = 1420070400000n;
 const MAX_RETRIES    = 5;
 const PANEL_ID       = 'dp2_panel';
 const TOGGLE_ID      = 'dp2_toggle';
 const DELETE_STOP_KINDS = new Set(['auth', 'permission', 'security', 'rate_limit', 'network', 'server']);
-const EDIT_BEFORE_DELETE_TEXT = 'We have always been at war with Eastasia.\nSaved from Big Brother by Discord Double Plus Good, Greasy Fork and Violentmonkey.';
+const EDIT_BEFORE_DELETE_TEXT = '.';
 
 // ─── STATE ───────────────────────────────────────────────────────────────────
 const S = {
@@ -2190,7 +2190,7 @@ function buildPanel() {
             <div class="dp2-chk" id="chk-file"><div class="dp2-chk-box"></div><span class="dp2-chk-lbl">Has File</span></div>
             <div class="dp2-chk" id="chk-nsfw"><div class="dp2-chk-box"></div><span class="dp2-chk-lbl">NSFW</span></div>
             <div class="dp2-chk" id="chk-pin"><div class="dp2-chk-box"></div><span class="dp2-chk-lbl">Pinned</span></div>
-            <div class="dp2-chk on" id="chk-edit"><div class="dp2-chk-box"></div><span class="dp2-chk-lbl">Overwrite before delete</span></div>
+            <div class="dp2-chk on" id="chk-edit"><div class="dp2-chk-box"></div><span class="dp2-chk-lbl">Edit to '.' first</span></div>
           </div>
         </div>
 
